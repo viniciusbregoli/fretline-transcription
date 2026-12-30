@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from xml.etree import ElementTree
 
 import numpy as np
 
@@ -154,6 +155,66 @@ class ScoreTests(unittest.TestCase):
         self.press("0")
         self.assertTrue(p.evaluate("hasEdits()"))
         self.assertEqual(p.evaluate("reading.score.bpm"), 120)
+
+    def test_musicxml_reconstructs_each_pick_and_release_in_the_displayed_grid(self):
+        data = example()
+        data["notes"][0]["curve"][-10:] = [57] * 10
+        data.update(source="Guitar & room <live>", credit="Part A")
+        self.load(data)
+        xml = ElementTree.parse(self.download("x", "line.musicxml"))
+        self.assertEqual(xml.findtext("work/work-title"), data["title"])
+        self.assertEqual(xml.findtext("identification/source"), "Guitar & room <live> · Part A")
+        self.assertEqual(xml.find("part/measure/direction/sound").get("tempo"), "120")
+        self.assertEqual(xml.findtext("part/measure/attributes/clef/sign"), "TAB")
+        tuning = [(n.findtext("tuning-step"), n.findtext("tuning-octave"))
+                  for n in xml.findall(".//staff-tuning")]
+        self.assertEqual(tuning, list(zip("EADGBE", "223334")))
+        self.assertEqual([n.text for n in xml.findall(".//bend-alter")], ["2", "-2"])
+        self.assertIsNotNone(xml.find(".//bend/release"))
+        self.assertEqual(xml.findtext(".//other-technical"), "Vibrato 5 Hz")
+        position = 0
+        attacks, active = [], {}
+        for bar in xml.findall("part/measure"):
+            begin = position
+            for node in bar.findall("note"):
+                duration = int(node.findtext("duration"))
+                if node.find("chord") is None:
+                    tick = position
+                    position += duration
+                if node.find("rest") is not None:
+                    continue
+                string = int(node.findtext("notations/technical/string"))
+                fret = int(node.findtext("notations/technical/fret"))
+                tied = [tie.get("type") for tie in node.findall("tie")]
+                self.assertEqual(tied, [tie.get("type") for tie in node.findall("notations/tied")])
+                if "stop" in tied:
+                    self.assertEqual(active[string][1:], [tick, string, fret])
+                    active[string][1] += duration
+                else:
+                    active[string] = [tick, tick + duration, string, fret]
+                    attacks.append(active[string])
+            self.assertEqual(position - begin, 16)
+        expected = self.page.evaluate("reading.score.events.map(e=>[e.tick,e.stop,e.n.string,e.n.fret])")
+        self.assertEqual(sorted(attacks), sorted(expected))
+
+    def test_musicxml_uses_one_pickup_length_and_orders_the_solo_first(self):
+        data = example()
+        second = example()
+        second["notes"] = [n for n in second["notes"] if n["t"] >= 1]
+        data.update(part="Rhythm", partner={**second, "part": "Solo"},
+                    grid={"anchor": .5, "beats": 4, "bpm": 120})
+        self.load(data)
+        xml = ElementTree.parse(self.download("Shift+x", "guitars.musicxml"))
+        self.assertEqual([part.text for part in xml.findall(".//part-name")], ["Solo", "Rhythm"])
+        for part in xml.findall("part"):
+            first = part.find("measure")
+            self.assertEqual(first.attrib, dict(number="0", implicit="yes"))
+            durations = [sum(int(n.findtext("duration")) for n in bar.findall("note")
+                             if n.find("chord") is None) for bar in part.findall("measure")]
+            self.assertEqual(durations, [4, 16, 16, 16])
+        single = ElementTree.parse(self.download("x", "solo-file.musicxml"))
+        self.assertEqual([part.text for part in single.findall(".//part-name")], ["Rhythm"])
+        self.assertIsNotNone(xml.find("part/measure/note/rest"))
 
     def test_print_uses_all_bars_and_leaves_the_player_open(self):
         p = self.page
