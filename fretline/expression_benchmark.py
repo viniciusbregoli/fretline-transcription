@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 
 from . import lead, player, polyphony
+from .curves import HOP, melody
+from .fingering import OPEN
 from .network import load_model
 from .spectrum import RATE
 from .techs import recording
@@ -20,6 +22,19 @@ EXERCISES = [
 ]
 
 
+def waveform(time, frequency, rng):
+    phase = 2 * np.pi * np.cumsum(frequency) / RATE
+    samples = np.zeros_like(time)
+    for harmonic in range(1, 11):
+        if harmonic * frequency.max() > RATE * 0.46:
+            break
+        wave = np.sin(phase * harmonic + rng.random() * 2 * np.pi)
+        samples += wave * np.exp(-time * (0.68 + 0.12 * harmonic)) / harmonic
+    samples *= 1 - np.exp(-time * 900)
+    samples += rng.standard_normal(len(samples)) * np.exp(-time * 70) * 0.024
+    return samples
+
+
 def pluck(midi, exercise, saturated, rng):
     name, bend, rate, depth, release = exercise
     time = np.arange(RATE * 3) / RATE
@@ -30,20 +45,60 @@ def pluck(midi, exercise, saturated, rng):
     if name == "drift":
         cents += 24 * np.exp(-time)
     frequency = 440 * 2 ** ((midi - 69 + cents / 100) / 12)
-    phase = 2 * np.pi * np.cumsum(frequency) / RATE
-    samples = np.zeros_like(time)
-    for harmonic in range(1, 11):
-        if harmonic * frequency.max() > RATE * 0.46:
-            break
-        wave = np.sin(phase * harmonic + rng.random() * 2 * np.pi)
-        samples += wave * np.exp(-time * (0.68 + 0.12 * harmonic)) / harmonic
-    samples *= 1 - np.exp(-time * 900)
-    samples += rng.standard_normal(len(samples)) * np.exp(-time * 70) * 0.024
+    samples = waveform(time, frequency, rng)
     if saturated:
         samples = np.tanh(2 * samples)
     samples = np.pad(0.75 * samples / abs(samples).max(), RATE // 5)
     samples += rng.standard_normal(len(samples)) * 0.0003
     return samples, midi + cents[::160] / 100
+
+
+def transition(midi, steps, kind, width, saturated, rng):
+    time = np.arange(round(1.2 * RATE)) / RATE
+    movement = steps * np.clip((time - .4) / width + .5, 0, 1)
+    if kind == "slide":
+        movement = np.rint(movement)
+    elif kind == "change":
+        movement = steps * (time >= .4)
+    elif kind in ("pick", "overlap"):
+        movement = np.zeros_like(time)
+    samples = waveform(time, 440 * 2 ** ((midi + movement - 69) / 12), rng)
+    if kind in ("pick", "overlap"):
+        cut = round(.4 * RATE)
+        if kind == "pick":
+            samples[cut:] = 0
+        other, _ = pluck(midi + steps, EXERCISES[0], False, rng)
+        start = RATE // 5
+        samples[cut:] += 2 * other[start:start + len(samples) - cut]
+    if saturated:
+        samples = np.tanh(2 * samples)
+    samples = np.pad(.75 * samples / abs(samples).max(), RATE // 10)
+    return samples + rng.standard_normal(len(samples)) * .0003
+
+
+def boundaries(pitches=(44, 50, 55, 60, 64, 69, 76, 82)):
+    """Give the lead tracker a second candidate at every transition."""
+    rng = np.random.default_rng(39044)
+    totals = {name: Counter() for name in ("bend", "slide", "pick", "change", "overlap")}
+    for midi in pitches:
+        for steps in (1, 2, 3):
+            string = int(np.flatnonzero((OPEN <= midi) & (midi + steps - OPEN <= 22))[0]) + 1
+            events = [polyphony.TimedNote(.1, midi, string, .5),
+                      polyphony.TimedNote(.5, midi + steps, string, 1.3)]
+            for saturated in (False, True):
+                for kind, counts in totals.items():
+                    for width in (.12, .18, .26):
+                        samples = transition(midi, steps, kind, width, saturated, rng)
+                        pitch = melody(samples, events)
+                        level = np.sqrt(np.mean(samples.reshape(-1, HOP) ** 2, axis=1))
+                        join = lead.rising_bend(samples, pitch, level, (10, midi, string), 50, midi + steps)
+                        counts.update(candidates=1, merged=int(join))
+                        if kind == "bend":
+                            notes = lead.track(samples, events, pitch)
+                            if (len(notes) == 1 and notes[0].midi == midi and notes[0].end > 1.2
+                                    and abs(notes[0].bend - steps * 100) <= 10):
+                                counts["complete"] += 1
+    return totals
 
 
 def predictions(samples, model):
@@ -110,8 +165,13 @@ def markers(samples, model):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, default=Path("runs/neural.npz"))
-    parser.add_argument("--techs", type=Path, help="Directory containing the local Guitar-TECHS ZIP files")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--techs", type=Path, help="Directory containing the local Guitar-TECHS ZIP files")
+    source.add_argument("--boundaries", action="store_true", help="Test proposed attacks inside pitch changes")
     args = parser.parse_args()
+    if args.boundaries:
+        print(json.dumps(boundaries(), indent=2))
+        return
     model = load_model(args.model)
     if not args.techs:
         print(json.dumps(controlled(model), indent=2))
