@@ -30,6 +30,7 @@ kbd{border:1px solid #454d49;padding:2px 5px;border-radius:4px;color:#bac2bc;fon
 #parts{margin:7px 0 10px;gap:7px}
 #parts button{font-size:12px;min-height:29px;padding:5px 10px}
 #parts .group{gap:6px;flex-wrap:wrap}
+#positionScore{color:var(--low);font-size:12px;font-variant-numeric:tabular-nums}
 #import button{width:auto;background:#242c27}
 #import h2{margin-bottom:8px}
 #import p{color:var(--low);overflow-wrap:anywhere}
@@ -161,8 +162,10 @@ __PRACTICE_STYLE__
 <button id="soloPart" title="Show solo tab (R)">Solo</button>
 <button id="rhythmPart" title="Show rhythm tab (R)">Rhythm</button>
 </div>
+<kbd>R</kbd>
 </div>
-<div class="group" role="group" aria-label="Other guitar">
+<span id="positionScore" hidden></span>
+<div class="group" role="group" aria-label="Other guitar" id="accompaniment">
 <button id="both" title="Play both parts (V)">Both parts</button>
 <button id="backing" title="Hear the other guitar only (4)">Backing only</button>
 </div>
@@ -520,9 +523,10 @@ function draw(){
   if(editing)showPositions(i);
   if(song.reference){
     const ref=song.reference[i];
+    const source=song.referenceName||"GuitarSet";
     $("difference").textContent=!n?(t<notes[0].t?"Waiting for first note":"Rest"):!ref?"No matching pitch within 50 ms":
-      ref.string===n.string?"GuitarSet agrees on this position":
-      "Same pitch · GuitarSet used string "+ref.string+", fret "+ref.fret;
+      ref.string===n.string?source+" agrees on this position":
+      "Same pitch · "+source+" used string "+ref.string+", fret "+ref.fret;
     $("difference").style.color=n&&ref?.string!==n.string?gold:dim;
   }
   for(const key of ["wave","roll"]){
@@ -684,11 +688,17 @@ function configureRecording(){
   }
   $("parts").hidden=!song.partner;
   if(song.partner){
-    $("soloPart").setAttribute("aria-pressed",song.part==="Solo");
-    $("rhythmPart").setAttribute("aria-pressed",song.part==="Rhythm");
-    $("soloPart").onclick=()=>{if(song.part!=="Solo")switchPart()};
-    $("rhythmPart").onclick=()=>{if(song.part!=="Rhythm")switchPart()};
-    commands.push(["R","Read the "+song.partner.part.toLowerCase()+" tab",switchPart],
+    const labels=song.versions||["Solo","Rhythm"];
+    for(const [i,button] of [$("soloPart"),$("rhythmPart")].entries()){
+      button.textContent=labels[i];
+      button.title="Show "+labels[i]+" tab (R)";
+      button.setAttribute("aria-pressed",song.part===labels[i]);
+      button.onclick=()=>{if(song.part!==labels[i])switchPart()};
+    }
+    $("accompaniment").hidden=Boolean(song.versions);
+    $("positionScore").hidden=!song.versions;
+    commands.push(["R","Read the "+song.partner.part.toLowerCase()+" tab",switchPart]);
+    if(!song.versions)commands.push(
       ["V","Play both guitar parts",()=>selectMix("both"),"both"],
       ["4","Play the other guitar alone",()=>selectMix("other"),"backing"]);
   }
@@ -750,7 +760,12 @@ function loadRecording(data,paired=false){
 
 function switchPart(){
   const {partner,...currentPart}=song;
-  if(partner)loadRecording({...partner,partner:currentPart},true);
+  if(!partner)return;
+  if(song.versions){
+    // Two tabs of one recording share a single waveform, even in saved copies.
+    const {audio,peaks,...previous}=currentPart;
+    loadRecording({...partner,audio,peaks,partner:previous},true);
+  }else loadRecording({...partner,partner:currentPart},true);
 }
 
 __IMPORT_AUDIO__

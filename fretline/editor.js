@@ -33,6 +33,11 @@ function updateEdits(){
   $("redo").disabled=!redoStack.length;
   if(song.reference){
     $("jump").disabled=notes.every((n,i)=>song.reference[i]?.string===n.string);
+    if(song.versions){
+      const matched=song.reference.filter(Boolean).length;
+      const agree=notes.filter((n,i)=>song.reference[i]?.string===n.string).length;
+      $("positionScore").textContent="Same string as pickup on "+agree+" of "+matched+" pitch matches";
+    }
   }
 }
 
@@ -77,7 +82,7 @@ function showPositions(index){
       if(changes.length>1)button.append(" · swap");
       if(song.reference?.[index]?.string===pos.string){
         button.classList.add("reference");
-        button.title="GuitarSet position";
+        button.title=(song.referenceName||"GuitarSet")+" position";
       }
       button.onclick=()=>chooseString(pos.string);
       $("strings").append(button);
