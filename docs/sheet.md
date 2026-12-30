@@ -2,7 +2,7 @@
 
 Open a [studio](library.md), press **/** and choose **4** for Rock in C#. Press **,** to open the sheet. The solo and rhythm parts share a 90 BPM grid. Press **L** to repeat the current bar. **Shift+]** adds the next bar. Use **S** to slow down and **B** for an audible count on each beat. Press **R** to switch parts at the same time.
 
-The high E string runs across the top. The number on a string is a fret. A thick line carries a note to its release. A short arc at a bar line marks a note still ringing from the previous measure. A small **b** marks a possible bend and **~** marks vibrato. The copper line above the strings shows the shape of each marked pitch movement within the bar. Each line has its own vertical scale. The label names the largest bend in cents, or the vibrato rate in Hz when there is no bend.
+The high E string runs across the top. The number on a string is a fret. A thick line carries a note to its release. A short arc at a bar line marks a note still ringing from the previous measure. A small **b** marks a possible bend, **pb** a [pre-bend](prebends.md) and **~** vibrato. A [slide](slides.md) gives both frets, as in `5/7` or `7\5`. The copper line above the strings shows the shape of each marked pitch movement within the bar. Each line has its own vertical scale. The label gives the slide frets, bend or release in cents, or vibrato rate in Hz.
 
 | Keys | Action |
 | --- | --- |

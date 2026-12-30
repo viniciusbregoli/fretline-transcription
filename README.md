@@ -12,7 +12,7 @@ Open a studio HTML file in a browser. Press **O** or drop a recording onto the p
 
 Press **.** to [move a note, change its fret or remove it](docs/note-editing.md). Press **+** to add a missed pick. Inside the editor, **P** previews the phrase and **R** plays the recording over the same interval. **Enter** applies the edit.
 
-For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows bends through release, measures vibrato and tracks [slides across frets](docs/slides.md). Leave it off when strings ring together.
+For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows bends and [pre-bent releases](docs/prebends.md), measures vibrato and tracks [slides across frets](docs/slides.md). Leave it off when strings ring together.
 
 For a bend or vibrato against a second ringing string, press **U** for [double stops](docs/double-stops.md). When the studio finds a pair, press **Y** to loop it at half speed and **4** or **5** to hear each string of the rendered tab on its own. Use the default mode for chords.
 
