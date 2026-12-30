@@ -36,3 +36,11 @@ The tests use short synthetic signals and an in-memory recording written into te
 - Separately supply the annotated pitch and onset to test fingering in isolation. Compare the lowest playable fret, a pitch-only ridge model and the full model. The optional Urdr comparison uses the complete annotated pitch sequence.
 
 A solo track can include overlapping notes. This detector emits one pitch per attack, so it misses simultaneous notes. Each predicted position is individually playable. The model does not yet plan transitions between frets.
+
+## First development run
+
+On player 04, the 30 recordings contain 2,584 reference notes. The detector emitted 3,978 candidates. Of those, 2,148 matched pitch and onset (65.47% note F1), and 1,212 also matched string (36.94% tab F1). The large number of extra attacks makes onset precision a priority.
+
+With annotated pitch and onset, the lowest fret was correct for 35.76% of notes. A pitch-only classifier reached 49.57%. Adding harmonic features raised that to 54.72%. Urdr's hand-position search at commit `c1cf4a4` reached 67.26% on the same sequence.
+
+These are development results on one player. The next comparison should combine the acoustic scores with Urdr's movement costs and measure the effect on both annotated notes and detected notes. Player 05 remains unused.
