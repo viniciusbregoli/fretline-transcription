@@ -30,6 +30,26 @@ def audio_uri(samples, rate):
     return "data:audio/wav;base64," + base64.b64encode(stream.getvalue()).decode("ascii")
 
 
+def dynamics(samples, rate, notes):
+    """Measure level in 50 ms windows clipped to each isolated note."""
+    levels = []
+    peak = 1e-8
+    for note in notes:
+        start, stop = (round(note[key] * rate) for key in ("t", "end"))
+        wave = np.asarray(samples[start:stop], dtype=np.float64)
+        energy = np.r_[0, np.cumsum(wave ** 2)]
+        times = np.arange(len(note["curve"]))
+        left = np.clip((times - 2) * rate // 100, 0, len(wave))
+        right = np.clip((times + 3) * rate // 100, 0, len(wave))
+        rms = np.sqrt((energy[right] - energy[left]) / np.maximum(1, right - left))
+        peak = max(peak, rms.max(initial=0))
+        levels.append(rms)
+    for note, rms in zip(notes, levels, strict=True):
+        values = np.floor(1000 * rms / peak + 0.5).astype(int)
+        note["levels"] = values.tolist()
+        note["velocity"] = max(1, int(112 * np.sqrt(values[:12].max(initial=0) / 1000) + 0.5))
+
+
 def analyze(samples, rate, notes):
     independent = isinstance(notes[0], TimedNote)
     lead = isinstance(notes[0], LeadNote)
@@ -62,6 +82,9 @@ def analyze(samples, rate, notes):
         if independent:
             note.update(end=n.end, curve=curve)
         attacks.append(note)
+    # A chord's total energy cannot stand in for the level of each string.
+    if lead:
+        dynamics(samples, rate, attacks)
     peaks = [round(float(np.max(np.abs(chunk))), 4) for chunk in np.array_split(samples, min(1600, len(samples)))]
     return dict(notes=attacks, pitch=pitch, hop=hop, duration=len(samples) / rate, peaks=peaks, lead=lead)
 
@@ -95,7 +118,8 @@ def document(data, model=None, *, bank=None):
 
     template = Path(__file__).with_name("player.html").read_text()
     template = embed(template, model)
-    template = template.replace("__PLAYBACK__", Path(__file__).with_name("playback.js").read_text())
+    playback = "\n".join(Path(__file__).with_name(name).read_text() for name in ("levels.js", "playback.js"))
+    template = template.replace("__PLAYBACK__", playback)
     template = template.replace("__FINGERING_EDITOR__", Path(__file__).with_name("editor.js").read_text())
     template = template.replace("__MIDI_WRITER__", Path(__file__).with_name("midi.js").read_text())
     template = template.replace("__SOUNDBANK__", json.dumps(bank, allow_nan=False).replace("<", "\\u003c"))

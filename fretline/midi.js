@@ -9,7 +9,7 @@ function expressiveMidi(data){
   }
   for(const note of data.notes){
     const channel=note.string-1,first=Math.round(note.t/data.hop);
-    events.push([Math.round(1000*note.t),144+channel,note.midi,92]);
+    events.push([Math.round(1000*note.t),144+channel,note.midi,note.velocity??92]);
     for(let i=2;i<note.curve.length-1;i++){
       const m=note.curve[i];
       if(m==null||Math.abs(m-note.midi)>4)continue;

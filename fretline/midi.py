@@ -33,7 +33,7 @@ def performance(data):
             raise ValueError("The note ends before its attack")
         channel = note["string"] - 1 if independent else 0
         midi = note["midi"]
-        events.append((round(1000 * start), bytes([0x90 + channel, midi, 92])))
+        events.append((round(1000 * start), bytes([0x90 + channel, midi, note.get("velocity", 92)])))
         first = round(start / hop)
         for frame in range(first + 2, round(end / hop) - 1):
             pitch = note["curve"][frame - first] if independent else data["pitch"][frame]

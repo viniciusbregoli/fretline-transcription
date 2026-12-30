@@ -34,6 +34,19 @@ function electricNote(samples,rate,start,stop,index,expressive){
   }
 }
 
+function followLevel(samples,rate,start,stop,levels){
+  const measured=noteLevels(samples,rate,start,stop,levels.length);
+  // Bound the gain on nearly silent tails. A short interpolation avoids a
+  // step in the waveform at each 10 ms control point.
+  const scale=useSamples?.13:.64;
+  const gains=measured.map((v,i)=>Math.min(6,scale*levels[i]/1000/Math.max(v,.0001)));
+  for(let k=start;k<stop;k++){
+    const at=Math.min(gains.length-1,(k-start)*100/rate);
+    const j=Math.floor(at),f=at-j;
+    samples[k]*=(1-f)*gains[j]+f*(gains[j+1]??gains[j]);
+  }
+}
+
 // The two takes share a pluck envelope so only intonation changes.
 function synthesize(expressive,only=null){
   const from=only===null?0:notes[only].t,until=only===null?duration:end(only);
@@ -43,6 +56,7 @@ function synthesize(expressive,only=null){
     const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((end(i)-from)*rate));
     if(useSamples){
       electricNote(samples,rate,start,stop,i,expressive);
+      if(n.levels?.length)followLevel(samples,rate,start,stop,n.levels);
       return;
     }
     // Long releases and vibrato need to remain audible in both listening modes.
@@ -59,6 +73,7 @@ function synthesize(expressive,only=null){
       const overtone=(.44*Math.sin(2*phase)+.27*Math.sin(3*phase)+.1*Math.sin(5*phase))*Math.exp(-7*t);
       samples[k]+=envelope*(Math.sin(phase)+overtone);
     }
+    if(n.levels?.length)followLevel(samples,rate,start,stop,n.levels);
   });
   return {samples,rate};
 }
@@ -111,7 +126,7 @@ function audition(){
 window.addEventListener("pagehide",stopAudition);
 
 function renderWave(){
-  const credit=[song.credit,useSamples?bank.credit:""].filter(Boolean).join(" · ");
+  const credit=[song.credit||song.source,useSamples||song.credit?bank.credit:""].filter(Boolean).join(" · ");
   const url=URL.createObjectURL(playbackWave(synthesize(mode!=="tab"),true,credit));
   download(mode==="tab"?"tab.wav":"expressive.wav",url);
   setTimeout(()=>URL.revokeObjectURL(url),30000);

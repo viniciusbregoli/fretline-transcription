@@ -35,6 +35,19 @@ function envelope(samples){
   });
 }
 
+function dynamics(samples,rate,notes){
+  let peak=1e-8;
+  for(const note of notes){
+    const start=Math.round(note.t*rate),stop=Math.min(samples.length,Math.round(note.end*rate));
+    note.levels=noteLevels(samples,rate,start,stop,note.curve.length);
+    for(const rms of note.levels)peak=Math.max(peak,rms);
+  }
+  for(const note of notes){
+    note.levels=note.levels.map(v=>Math.round(1000*v/peak));
+    note.velocity=Math.max(1,Math.round(112*Math.sqrt(Math.max(0,...note.levels.slice(0,12))/1000)));
+  }
+}
+
 function transcribe(samples,rate,model,progress,lead=false){
   progress("Reading audio",.02);
   const duration=samples.length/rate;
@@ -47,6 +60,7 @@ function transcribe(samples,rate,model,progress,lead=false){
   progress(lead?"Following the lead guitar":"Following pitch on each string",.82);
   const performance=notes.length||lead?track(mono,notes,lead,model.openStrings):[];
   if(!performance.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
+  if(lead)dynamics(samples,rate,performance);
   progress("Preparing playback",.98);
   return {duration,hop:.01,pitch:[],peaks:envelope(samples),notes:performance,lead};
 }
