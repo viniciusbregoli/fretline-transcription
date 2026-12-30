@@ -52,3 +52,16 @@ class ElectricBenchmarkTests(unittest.TestCase):
         self.assertEqual(result["note_with_end_f1"], .4)
         self.assertEqual(result["tab_with_end_f1"], 0)
         self.assertEqual(result["pieces"]["02"]["tabs"], 1)
+
+    def test_high_frets_are_measured_on_the_played_string(self):
+        lower = TimedNote(0, 75, 1, .3)
+        high = TimedNote(.5, 76, 1, .8)
+        other_string = TimedNote(0, 75, 2, .3)
+        pieces = {"01": [lower, high, TimedNote(1, 87, 1, 1.2)]}
+        with (patch.object(electric_benchmark, "recording"),
+              patch.object(electric_benchmark, "transcribe", return_value=[other_string, high])):
+            counts = electric_benchmark.evaluate(None, None, pieces, "micamp")["counts"]
+        self.assertEqual(counts["reference"], 3)
+        self.assertEqual(counts["high_reference"], 1)
+        self.assertEqual(counts["high_predictions"], 2)
+        self.assertEqual(counts["high_tabs"], 1)
