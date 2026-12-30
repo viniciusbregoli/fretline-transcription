@@ -16,6 +16,26 @@ In a studio, select a note and open [pitch practice](practice.md) with **F**. Pl
 
 **C** in the editor also copies a preview. The copy stays in this tab when opening a new recording. It contains the curve, starting pitch and motion estimates. **Cmd+S** in the player saves the current recording, the edited tab and its original measurements, excluding the clipboard and practice audio. Applying a transfer does include the transferred pitch in the tab. To restore a saved edit, reopen the note with **X**, press **M** for the measured curve, then **Enter**.
 
+## Retune the recorded guitar
+
+Use **G** in a studio to open one guitar playing a single line, or use the five-note study. Press **Z** in the player. With no edits, the first switch straightens the notes. Once you have applied an edit, switching from the recording selects the edited take.
+
+| Key | What you hear with retuning on |
+| --- | --- |
+| **1** | The original recording |
+| **2** | Each measured note held at its nominal pitch |
+| **3** | The recording with only the applied edits |
+| **W** | Save the straightened take if **2** is selected, otherwise the edited take |
+| **Z** | Return to the tab instrument |
+
+Try a smaller bend with **X**, **H**, **2**. **1** and **2** in the editor compare one note before and after the change. The editor starts with the sound selected in the player. Its own **Z** only changes the preview. **Enter** applies the curve, then **3** in the player lets you hear the result in context. Undo or restore the original pitch at any time.
+
+The editor measures how far the desired pitch has moved ahead of the recording in cycles. It reads the original sound at that phase in two adjacent cycles and crossfades between them. The note keeps its duration. The first 12 ms of each voiced stretch and the last 5 ms stay dry, with short fades into and out of the shift. Gaps without a pitch estimate and voiced stretches shorter than five frames stay untouched. Very short bends may only move partway to the requested pitch.
+
+The pitch estimate drives both channels. A 16-bit PCM WAV imported in the studio keeps its rate and mono or stereo layout. Other supported formats use the browser's decoder at 48 kHz for playback and export. Inputs with more than two channels are averaged to mono. Transcription still uses mono at 16 kHz. A player built by the Python CLI embeds mono audio, as does a take recorded by the studio microphone. WAV output uses 16-bit PCM. A saved HTML keeps the original audio and the tab edits. Reopen it and press **Z** to hear the retuned version again.
+
+Retuning shifts everything in that span of audio. Chords, a backing track, heavy reverb and pitch tracking errors can cause audible artifacts. Use the tab instrument to hear one string of a chord in isolation. Changing a string or fret assignment changes the tab instrument's tone. The recorded sound keeps the tone of the original string.
+
 ## What changes
 
 The destination keeps its string and fret, pick and release times, and playing level. Both previews use the same playback instrument. Neither changes the original recording.

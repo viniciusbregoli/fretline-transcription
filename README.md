@@ -14,6 +14,8 @@ To practice a bend, select the note and press **F**. Press **1** to hear the rec
 
 Press **X** to [reshape a note or borrow a vibrato](docs/pitch-transfer.md). In the editor, **C** copies the pitch, **J** or **K** picks a destination, and **V** tries the copy. Press **A** to layer a measured vibrato over an existing bend. Compare **1** and **2** before applying with **Enter**.
 
+On an isolated lead guitar, press **Z** to [hear the edits on your recording](docs/pitch-transfer.md#retune-the-recorded-guitar). Compare **1** for the original, **2** to hear the fretted pitches straight and **3** to hear your edits. **W** writes a new WAV. The original stays available.
+
 In a [sampled guitar studio](docs/electric.md), press **H** to hear the selected fret and **E** to move it to another string. **Q** switches the playback instrument. **W** exports a WAV of the tab. Lead replay follows the recorded dynamics and the MIDI file includes the estimated picking strength.
 
 To play into the studio, press **N**, then **Space** to request microphone or interface access. The tuner shows the nearest note and its deviation in cents. The studio records mono without playing the input through the speakers. Press **Space** to stop and release the input. Listen back, press **W** to save the unprocessed PCM WAV, **T** to transcribe or **N** to start over. **Esc** during recording discards the take. A browser that blocks local microphone access can still open a recording with **O**.
