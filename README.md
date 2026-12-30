@@ -79,6 +79,8 @@ For electric guitar, the [training and pickup comparison](docs/electric-training
 
 You can [bundle profiles from several guitars](docs/calibration.md#estimate-strings-without-a-setup-recording) so the studio estimates the string from overtones in a new recording. On the amp recordings this raised tab F1 from 53.53% to 59.14%. A profile you load with **I** takes priority.
 
+In the [upper fret study](docs/electric-training.md#hear-both-transcriptions), press **R** to compare the compact and electric tabs at the same point in a song. The fretboard shows where the MIDI pickup disagrees.
+
 These are pooled microphone results on player 04, used for model selection. Adding an end check requires the release to fall within 50 ms or 20% of the reference duration, whichever is larger, using the same onset matches.
 
 | Part | Reference | Predicted | Note F1 | Tab F1 | Note F1 with end | Tab F1 with end |
@@ -137,7 +139,8 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 | N, then Space | Open the recorder, start or stop a take |
 | I, then N | Record the open strings for calibration |
 | W, T, N in recording review | Save the WAV, use the take, retake |
-| R, V, 4 | Switch parts, play both parts, hear only the other guitar |
+| R | Switch between parts or between two tabs of the same performance |
+| V, 4 | Play both parts or hear only the other guitar in a two-part recording |
 | E, then 1 through 6 | Choose a playable string for the current pitch |
 | Cmd+Z, Cmd+Shift+Z | Undo or redo a string change |
 | Cmd+S | Download a new player with the current fingering |

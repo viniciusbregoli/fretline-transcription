@@ -60,3 +60,19 @@ The electric training run is optional. On the GuitarSet player 04 microphone rec
 | Rhythm | 79.40% | 79.38% | 61.89% | 60.62% |
 
 Start with `runs/temporal.npz` for an acoustic recording. For an electric take, try `--neural-model runs/temporal-electric.npz` in the [offline studio](../README.md#offline-studio). Avoid using an acoustic guitar profile for a different instrument.
+
+## Hear both transcriptions
+
+Build the original compact network and the [electric model with string estimates](calibration.md#estimate-strings-without-a-setup-recording). To hear the tone of individual strings, add the [recorded guitar](electric.md) with `--samples runs/electric.npz`.
+
+```sh
+uv run --no-project --python 3.12 --with numpy --with scipy --with mido --with wasmtime python -m fretline.electric_study --output runs/high-frets.html
+```
+
+Open the file and press **R** to switch tabs while the same recording plays. **2** plays the fretted pitches and **3** follows each note's measured pitch. **1** returns to the amplifier recording. Loops stay in place. Each tab keeps its own edits. **D** jumps to a prediction with a different pickup position or no matching pitch. **Cmd+S** saves both tabs, and the MIDI and WAV buttons export the active one. Imported recordings use the electric model.
+
+The first E3 in piece 09 illustrates what changed. The compact network picked fret 7 on the A string. The electric network picked fret 12 on the low E string, which agrees with the pickup. Try **H**, **R**, **H** with the sampled guitar to hear both positions.
+
+On our fitted models, the compact tab agreed with the pickup string on 0 of 57 pitch matches. The electric tab agreed on 64 of 87. The counter pairs each prediction with the earliest unused pickup note of the same pitch within 50 ms. It updates when you edit the tab. It excludes missed pitches, so use the full benchmark for F1. The pickup can also make mistakes.
+
+The effect varies between pieces. In the separate benchmark above, the mixed model with and without string estimates matched 146 pitches on the direct input of piece 01. Automatic estimates reduced string matches from 102 to 80 there.
