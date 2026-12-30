@@ -20,10 +20,15 @@ def performance(data):
     hop = data["hop"]
     independent = bool(notes and "end" in notes[0])
     events = [(0, bytes([0xff, 0x51, 3, 7, 0xa1, 0x20]))]
-    # Each ringing string needs its own pitch wheel. RPN 0 sets a four-semitone range.
-    for channel in range(6 if independent else 1):
+    # A slide may span more than four frets. Keep finer wheel resolution on other strings.
+    spans = [4] * (6 if independent else 1)
+    if independent:
+        for note in notes:
+            if note.get("slide"):
+                spans[note["string"] - 1] = 12
+    for channel, span in enumerate(spans):
         events.append((0, bytes([0xc0 + channel, 25])))
-        for control, value in [(101, 0), (100, 0), (6, 4), (38, 0), (101, 127), (100, 127)]:
+        for control, value in [(101, 0), (100, 0), (6, span), (38, 0), (101, 127), (100, 127)]:
             events.append((0, bytes([0xb0 + channel, control, value])))
 
     for i, note in enumerate(notes):
@@ -37,9 +42,9 @@ def performance(data):
         first = round(start / hop)
         for frame in range(first + 2, round(end / hop) - 1):
             pitch = note["curve"][frame - first] if independent else data["pitch"][frame]
-            if pitch is None or abs(pitch - midi) > 4:
+            if pitch is None or abs(pitch - midi) > (12 if note.get("slide") else 4):
                 continue
-            wheel = min(16383, round(8192 + (pitch - midi) * 2048))
+            wheel = min(16383, round(8192 + (pitch - midi) * 8192 / spans[channel]))
             events.append((round(1000 * frame * hop), bytes([0xe0 + channel, wheel & 127, wheel >> 7])))
         events.append((round(1000 * end), bytes([0x80 + channel, midi, 0])))
         events.append((round(1000 * end), bytes([0xe0 + channel, 0, 64])))

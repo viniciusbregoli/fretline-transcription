@@ -79,6 +79,8 @@ def analyze(samples, rate, notes):
         if lead:
             attacks.append(dict(t=n.time, end=n.end, midi=n.midi, string=n.string, fret=n.fret,
                                 curve=list(n.curve), bend=n.bend, vibrato=n.vibrato, depth=n.depth))
+            if n.slide:
+                attacks[-1]["slide"] = n.slide
             continue
         start = round(n.time / hop)
         if independent:

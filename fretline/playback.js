@@ -1,7 +1,7 @@
 const bank=JSON.parse($("soundbank").textContent);
 let useSamples=Boolean(bank),plucks=null,previewNote=null,soloString=null;
 
-function electricNote(samples,rate,start,stop,n,curve){
+function electricNote(samples,rate,start,stop,n,curve,span){
   if(!plucks)plucks=new Int16Array(Uint8Array.from(atob(bank.waves),c=>c.charCodeAt(0)).buffer);
   const {attack,period}=bank;
   const base=((6-n.string)*bank.frets+n.fret)*(attack+period);
@@ -16,7 +16,7 @@ function electricNote(samples,rate,start,stop,n,curve){
     let next=ratio;
     if(curve){
       const pitch=curve[frame+1];
-      if(pitch!=null&&Math.abs(pitch-n.midi)<=4)next=2**((pitch-n.midi)/12);
+      if(pitch!=null&&Math.abs(pitch-n.midi)<=span)next=2**((pitch-n.midi)/12);
     }
     const change=(next-ratio)/(until-k);
     for(;k<until;k++){
@@ -61,9 +61,10 @@ function renderTab(list,from,until,expressive=true,string=null,preview=null){
     const release=n.end??list[i+1]?.t??until;
     const first=Math.round(n.t/hop);
     const curve=expressive?(preview??n.curve??pitch.slice(first,Math.round(release/hop))):null;
+    const span=preview||n.slide?12:4;
     const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((release-from)*rate));
     if(useSamples){
-      electricNote(samples,rate,start,stop,n,curve);
+      electricNote(samples,rate,start,stop,n,curve,span);
       if(n.levels?.length)followLevel(samples,rate,start,stop,n.levels);
       return;
     }
@@ -74,7 +75,7 @@ function renderTab(list,from,until,expressive=true,string=null,preview=null){
       const t=(k-start)/rate,frame=(from+k/rate)/hop;
       if(curve&&k%16===0){
         const m=curve[Math.round(frame)-first];
-        if(m!=null&&Math.abs(m-n.midi)<=4)f+=.24*(hz(m)-f);
+        if(m!=null&&Math.abs(m-n.midi)<=span)f+=.24*(hz(m)-f);
       }
       phase+=2*Math.PI*f/rate;
       const envelope=Math.min(1,t*280,(stop-k)/rate*75)*Math.exp(-decay*t);

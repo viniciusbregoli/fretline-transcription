@@ -1,9 +1,11 @@
 // MIDI format 0 at 120 BPM and 500 ticks per quarter gives millisecond timing.
 function expressiveMidi(data){
   const events=[[0,255,81,3,7,161,32]];
+  const spans=Array(6).fill(4);
+  for(const n of data.notes)if(n.slide)spans[n.string-1]=12;
   for(let channel=0;channel<6;channel++){
     events.push([0,192+channel,25]);
-    for(const [cc,value] of [[101,0],[100,0],[6,4],[38,0],[101,127],[100,127]]){
+    for(const [cc,value] of [[101,0],[100,0],[6,spans[channel]],[38,0],[101,127],[100,127]]){
       events.push([0,176+channel,cc,value]);
     }
   }
@@ -12,8 +14,8 @@ function expressiveMidi(data){
     events.push([Math.round(1000*note.t),144+channel,note.midi,note.velocity??92]);
     for(let i=2;i<note.curve.length-1;i++){
       const m=note.curve[i];
-      if(m==null||Math.abs(m-note.midi)>4)continue;
-      const bend=Math.min(16383,Math.round(8192+(m-note.midi)*2048));
+      if(m==null||Math.abs(m-note.midi)>(note.slide?12:4))continue;
+      const bend=Math.min(16383,Math.round(8192+(m-note.midi)*8192/spans[channel]));
       events.push([Math.round((first+i)*data.hop*1000),224+channel,bend&127,bend>>7]);
     }
     const end=Math.round(1000*note.end);
