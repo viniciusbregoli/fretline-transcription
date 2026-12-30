@@ -13,6 +13,7 @@ import numpy as np
 from .audio import read_audio
 from .benchmark import annotations
 from .curves import melody, string_pitch
+from .lead import LeadNote
 from .midi import performance
 from .motion import motion
 from .phrase import decode, load_model
@@ -31,9 +32,11 @@ def audio_uri(samples, rate):
 
 def analyze(samples, rate, notes):
     independent = isinstance(notes[0], TimedNote)
+    lead = isinstance(notes[0], LeadNote)
     if independent:
-        mono = resample(samples, rate)
-        curves = string_pitch(mono, notes, melody(mono, notes))
+        if not lead:
+            mono = resample(samples, rate)
+            curves = string_pitch(mono, notes, melody(mono, notes))
         hop = 0.01
         pitch = []
     else:
@@ -42,6 +45,10 @@ def analyze(samples, rate, notes):
         pitch = [round(float(69 + 12 * np.log2(p.hz / 440)), 3) if p.hz else None for p in frames]
     attacks = []
     for i, n in enumerate(notes):
+        if lead:
+            attacks.append(dict(t=n.time, end=n.end, midi=n.midi, string=n.string, fret=n.fret,
+                                curve=list(n.curve), bend=n.bend, vibrato=n.vibrato, depth=n.depth))
+            continue
         start = round(n.time / hop)
         if independent:
             values = curves[start:round(n.end / hop), n.string - 1]
@@ -56,7 +63,7 @@ def analyze(samples, rate, notes):
             note.update(end=n.end, curve=curve)
         attacks.append(note)
     peaks = [round(float(np.max(np.abs(chunk))), 4) for chunk in np.array_split(samples, min(1600, len(samples)))]
-    return dict(notes=attacks, pitch=pitch, hop=hop, duration=len(samples) / rate, peaks=peaks)
+    return dict(notes=attacks, pitch=pitch, hop=hop, duration=len(samples) / rate, peaks=peaks, lead=lead)
 
 
 def compare(notes, reference):
@@ -118,14 +125,17 @@ def main():
     models.add_argument("--neural-model", type=Path, help="Include simultaneous notes and per-string pitch")
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--studio", action="store_true", help="Embed the neural model and local file importer")
+    parser.add_argument("--lead", action="store_true", help="Follow one guitar voice on the solo or input WAV")
     parser.add_argument("--comp", action="store_true", help="Use the GuitarSet rhythm recording")
     parser.add_argument("--output", type=Path, default=Path("runs/player.html"))
     parser.add_argument("--title")
     args = parser.parse_args()
-    if args.studio and args.model:
-        parser.error("--studio requires a neural model")
-    if args.studio and not args.neural_model:
+    if (args.studio or args.lead) and args.model:
+        parser.error("--studio and --lead require a neural model")
+    if (args.studio or args.lead) and not args.neural_model:
         args.neural_model = Path("runs/neural.npz")
+    if args.comp and args.lead and not args.studio:
+        parser.error("--lead only applies to the solo part in a GuitarSet recording")
     if args.comp and not (args.guitarset and args.neural_model):
         parser.error("--comp requires --guitarset and a neural model")
     if args.profile and not args.neural_model:
@@ -133,11 +143,11 @@ def main():
     if args.neural_model:
         from functools import partial
 
-        from . import calibrate, network, polyphony
+        from . import calibrate, lead, network, polyphony
 
         model = network.load_model(args.neural_model)
         profile = calibrate.Profile.load(args.profile) if args.profile else None
-        transcribe = partial(polyphony.transcribe, profile=profile)
+        transcribe = partial(lead.transcribe if args.lead else polyphony.transcribe, profile=profile)
     else:
         model = load_model(args.model or Path("runs/phrase.npz"))
         transcribe = decode
@@ -145,7 +155,10 @@ def main():
     if args.guitarset:
         def take(part):
             samples, rate, reference = guitarset(args.data, args.guitarset, part)
-            notes = transcribe(samples, rate, model)
+            if part == "comp" and args.lead:
+                notes = polyphony.transcribe(samples, rate, model, profile=profile)
+            else:
+                notes = transcribe(samples, rate, model)
             label = "Rhythm" if part == "comp" else "Solo"
             source = f"GuitarSet v1.1.0 · {args.guitarset} · {label}"
             if args.profile:

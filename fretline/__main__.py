@@ -54,14 +54,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wav", type=Path)
     models = parser.add_mutually_exclusive_group()
-    models.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
+    models.add_argument("--model", type=Path, help="String model (default runs/strings.npy)")
     models.add_argument("--phrase-model", type=Path, help="Rescore attacks and strings using a trained forest")
     models.add_argument("--neural-model", type=Path, help="Transcribe simultaneous notes and their releases")
+    parser.add_argument("--lead", action="store_true", help="Follow a single guitar voice with the neural model")
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--suppress-retriggers", action="store_true",
                         help="Filter possible extra attacks during bends and vibrato")
     parser.add_argument("--pitch", action="store_true", help="Write a pitch curve instead of one row per attack")
     args = parser.parse_args()
+    if args.lead:
+        if args.phrase_model or args.model:
+            parser.error("--lead requires a neural model")
+        args.neural_model = args.neural_model or Path("runs/neural.npz")
     if args.phrase_model and args.suppress_retriggers:
         parser.error("The phrase model needs unfiltered attacks")
     if args.neural_model and args.suppress_retriggers:
@@ -75,13 +80,18 @@ def main():
 
         profile = calibrate.Profile.load(args.profile) if args.profile else None
         notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model), profile=profile)
+        if args.lead:
+            from . import lead
+
+            notes = lead.track(mono, notes, pitch)
         if args.pitch:
-            write_string_pitch(writer, notes, curves.string_pitch(mono, notes, pitch))
+            measured = lead.contours(notes) if args.lead else curves.string_pitch(mono, notes, pitch)
+            write_string_pitch(writer, notes, measured)
             return
     elif args.phrase_model:
         notes = decode(samples, rate, load_model(args.phrase_model))
     else:
-        notes = transcribe(samples, rate, np.load(args.model, allow_pickle=False),
+        notes = transcribe(samples, rate, np.load(args.model or "runs/strings.npy", allow_pickle=False),
                            suppress_retriggers=args.suppress_retriggers)
     if args.pitch:
         write_pitch(writer, samples, rate, notes)
