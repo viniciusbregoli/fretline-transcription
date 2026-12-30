@@ -8,7 +8,7 @@ A rise of 100 cents is one semitone. A rate of 6 Hz means six oscillations per s
 
 A rise may also be a slide. The player labels repeated changes below 3 Hz separately because they can be hard to distinguish from drift. All markers are listening suggestions. Hearing a pitch cannot prove how a hand moved.
 
-The [IDMT benchmark](idmt.md) checks the markers against notes labeled by technique. It counts how often the tracker finds the starting pitch and timing even when it misses the bend.
+The [IDMT benchmark](idmt.md) checks the markers against notes labeled by technique. It counts how often the tracker finds the starting pitch and timing even when it misses the bend. The [fast bend measurements](fast-bends.md) compare two versions on those same phrases.
 
 ## Command line
 
