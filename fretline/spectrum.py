@@ -57,11 +57,21 @@ def spectrum(samples, rate):
     return features.reshape(len(features), -1)
 
 
-def partial_indices():
+def partial_indices(*, extended=False):
     """Gather the fundamental, neighboring frequencies and overtones for each pitch."""
     base = (PITCHES[:, None] - 28) * 3
-    centers = np.rint(36 * np.log2([0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10])).astype(int)
-    long = (centers[:, None] + [-3, -1, 0, 1, 3]).ravel()
-    short = (centers[:8, None] + [-2, 0, 2]).ravel()
+    if extended:
+        # Also inspect competing fundamentals and their shared partials. A
+        # strong third harmonic alone is weak evidence for a separate pick.
+        ratios = [1/3, 1/2, 2/3, 1, 4/3, 1.5, 2, 2.5, *range(3, 17)]
+        offsets = [-2, -1, 0, 1, 2]
+        short_count = 12
+    else:
+        ratios = [0.5, 1, 1.5, *range(2, 11)]
+        offsets = [-3, -1, 0, 1, 3]
+        short_count = 8
+    centers = np.rint(36 * np.log2(ratios)).astype(int)
+    long = (centers[:, None] + offsets).ravel()
+    short = (centers[:short_count, None] + [-2, 0, 2]).ravel()
     n = len(FREQUENCIES)
     return np.c_[(base + long).clip(0, n - 1), (base + short).clip(0, n - 1) + n]

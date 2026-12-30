@@ -1,47 +1,86 @@
 """NumPy inference for the guitar note network."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from .spectrum import PITCHES, partial_indices
 
-# Four padded 3x3 layers connect each prediction to a nine-frame neighborhood.
-KERNELS = (1, 3, 3, 3, 3, 1)
-PARTIALS = partial_indices()
 POSITION = np.linspace(-1, 1, len(PITCHES), dtype=np.float32)
+
+
+@dataclass(frozen=True)
+class Layout:
+    width: int
+    partials: np.ndarray
+    # Time spacing of the three rows of each 3x3 kernel. Zero denotes a 1x1 layer.
+    dilation: tuple[int, ...]
+
+    @property
+    def kernels(self):
+        return tuple(3 if d else 1 for d in self.dilation)
+
+
+PARTIALS = partial_indices()
+LAYOUTS = {
+    "compact": Layout(32, PARTIALS, (0, 1, 1, 1, 1, 0)),
+    "temporal": Layout(48, partial_indices(extended=True), (0, 1, 1, 2, 4, 1, 0)),
+}
+KERNELS = LAYOUTS["compact"].kernels
+
+
+@dataclass(frozen=True)
+class Network:
+    layers: list
+    architecture: str = "compact"
+
+
+def unpack(model):
+    # Early callers also pass the compact model's raw (weights, bias) pairs.
+    if not isinstance(model, Network):
+        model = Network(model)
+    return model.layers, LAYOUTS[model.architecture]
 
 
 def load_model(path: Path):
     with np.load(path, allow_pickle=False) as data:
-        layers = [(data[f"weight{i}"], data[f"bias{i}"]) for i in range(len(KERNELS))]
-    channels = PARTIALS.shape[1] + 1
-    for size, (weight, bias) in zip(KERNELS, layers, strict=True):
-        if bias.ndim != 1 or weight.shape != (size, size, channels, len(bias)):
+        name = str(data.get("architecture", "compact"))
+        if name not in LAYOUTS:
+            raise ValueError(f"Unknown network architecture: {name}")
+        layout = LAYOUTS[name]
+        try:
+            layers = [(data[f"weight{i}"], data[f"bias{i}"]) for i in range(len(layout.kernels))]
+        except KeyError as error:
+            raise ValueError("Missing network layer") from error
+    channels = layout.partials.shape[1] + 1
+    for size, (weight, bias) in zip(layout.kernels, layers, strict=True):
+        if bias.ndim != 1 or not len(bias) or weight.shape != (size, size, channels, len(bias)):
             raise ValueError("Unexpected network dimensions")
         channels = len(bias)
     if channels != 8:
         raise ValueError("Expected attack, sustain and six string scores")
-    return layers
+    return Network(layers, name)
 
 
-def predict(features, layers):
+def predict(features, model):
     """Return attack, sustain and string logits indexed by frame and MIDI minus 40."""
     output = np.empty((len(features), len(PITCHES), 8), dtype=np.float32)
-    context = sum(k // 2 for k in KERNELS)
+    layers, layout = unpack(model)
+    context = sum(layout.dilation)
     for start in range(0, len(features), 128):
         stop = min(start + 128, len(features))
         left = max(0, start - context)
         batch = features[left:stop + context]
-        x = np.empty((len(batch), len(PITCHES), PARTIALS.shape[1] + 1), dtype=np.float32)
-        x[:, :, :-1] = batch[:, PARTIALS] / 3
+        x = np.empty((len(batch), len(PITCHES), layout.partials.shape[1] + 1), dtype=np.float32)
+        x[:, :, :-1] = batch[:, layout.partials] / 3
         x[:, :, -1] = POSITION
         for i, (kernel, bias) in enumerate(layers):
-            size = kernel.shape[0]
-            if size == 3:
-                padded = np.pad(x, ((1, 1), (1, 1), (0, 0)))
-                neighborhoods = np.lib.stride_tricks.sliding_window_view(padded, (3, 3), axis=(0, 1))
-                x = neighborhoods.transpose(0, 1, 3, 4, 2)
+            d = layout.dilation[i]
+            if d:
+                padded = np.pad(x, ((d, d), (1, 1), (0, 0)))
+                windows = np.lib.stride_tricks.sliding_window_view(padded, (2 * d + 1, 3), axis=(0, 1))
+                x = windows[..., ::d, :].transpose(0, 1, 3, 4, 2)
             x = x.reshape(len(batch) * len(PITCHES), -1) @ kernel.reshape(-1, len(bias))
             x = x.reshape(len(batch), len(PITCHES), -1)
             x += bias
