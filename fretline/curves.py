@@ -48,7 +48,9 @@ def follow_bends(samples, notes, pitch):
             if following < len(notes) and round(notes[following].time * 100) <= last:
                 other = notes[following]
                 chord = following + 1 < len(notes) and notes[following + 1].time - other.time < 0.06
-                if (chord or not 0 < other.midi - anchor <= 3 or abs(pitch[last] - other.midi) > 1.05
+                # The attack window can fire just before the pitch reaches the next fret.
+                near = np.any(abs(pitch[last:last + 4] - other.midi) <= 1)
+                if (chord or not 0 < other.midi - anchor <= 3 or not near
                         or not continues_note(samples, RATE, last * HOP, other.midi)):
                     break
                 following += 1
