@@ -75,6 +75,25 @@ class PlayerBrowserTests(unittest.TestCase):
         self.assertFalse(p.locator("#positions").is_visible())
         self.assertEqual(p.evaluate("document.activeElement.id"), "edit")
 
+    def test_single_note_playback_keeps_the_late_bend_audible(self):
+        result = self.page.evaluate("""()=>{
+          notes=[{t:0,end:5,midi:45,curve:Array(500).fill(45)},
+            {t:1,end:5,midi:57,curve:Array(400).fill(57).fill(59,200)}];
+          independent=true;
+          return [false,true].map(expressive=>{
+            const {samples,rate}=synthesize(expressive,1);
+            const tail=samples.slice(rate*3,rate*3.5);
+            let rises=0;
+            for(let i=1;i<tail.length;i++)if(tail[i-1]<0&&tail[i]>=0)rises++;
+            return [samples.length/rate,Math.max(...tail),rises*2];
+          });
+        }""")
+        for duration, peak, _ in result:
+            self.assertEqual(duration, 4)
+            self.assertGreater(peak, 0.05)
+        self.assertAlmostEqual(result[0][2], 220, delta=2)
+        self.assertAlmostEqual(result[1][2], 247, delta=2)
+
     def test_saved_copy_reopens_with_edits_and_csv(self):
         self.open_example("</script><script>window.injected=1</script>")
         p = self.page
