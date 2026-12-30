@@ -1,4 +1,4 @@
-# Five guitar studies in one file
+# Guitar studies in one file
 
 Open the HTML in a browser. Press **0** to preview the second note’s vibrato over the first bend, played on the recorded guitar. Compare **1** and **2**. Press **Enter** to keep the change or **Esc** to discard the preview. After applying, press **0** again to loop the edit. Compare the original with **1** and the new take with **3**. **Cmd+Z** undoes the change.
 
@@ -11,8 +11,9 @@ Press **/** to see the library. Pick a number, use **J** and **K** with **Enter*
 | 3 | From the twelfth fret | **R** swaps the [two models’ tabs](electric-training.md#hear-both-transcriptions) over the same recording. **D** visits a disagreement with the MIDI pickup. |
 | 4 | Rock in C# | **0** plays both guitars. **R** switches the tab from the solo to the chords. |
 | 5 | Bossa nova in G | **4** leaves the solo playing so you can play the rhythm part. **V** brings both back. |
+| 6 (optional) | Two notes, four ways | **0** starts [a blind listening round](two-notes.md). **R** compares string calibration. |
 
-The first three recordings are from [Guitar-TECHS](https://zenodo.org/records/14963133). The last two use both parts from player 04 of [GuitarSet](https://zenodo.org/records/3371780). These studies use the model’s own predictions. The bends, strings and matches can change after retraining. The player only offers a bend loop or vibrato transfer when it detects the motion.
+The first three recordings are from [Guitar-TECHS](https://zenodo.org/records/14963133). Studies 4 and 5 use both parts from player 04 of [GuitarSet](https://zenodo.org/records/3371780). These studies use the model’s own predictions. The bends, strings and matches can change after retraining. The player only offers a bend loop or vibrato transfer when it detects the motion.
 
 ## Bring in a guitar
 
@@ -23,6 +24,8 @@ To borrow a pitch curve from a different take, press **X** on the donor, **C** t
 Switching pieces pauses playback. Each piece keeps its current part, playback position, loop, speed and edits. Undo and redo stay separate for each tab. Local recordings and edits last until you close or reload the page. Save each piece you want to keep with **Cmd+S**. The saved file opens as a single-piece studio with the current model, instrument and any companion part. It omits the rest of the library and the undo history.
 
 ## Build the library
+
+To include the sixth study, add `--egipt data/EG-IPT.zip` to the command below. The [listening exercise](two-notes.md) also runs on its own.
 
 Keep both [GuitarSet archives](../README.md) in `data`. Put the P1 and P2 technique archives and P3 music archive in `data/techs`. Build the [electric instrument](electric.md#build-the-instrument) and the [compact model](../README.md#play-chords-and-follow-individual-strings). Fit [temporal](temporal.md) and [electric](electric-training.md) models. Attach [string profiles](calibration.md#estimate-strings-without-a-setup-recording) to each, using `runs/auto-acoustic.npz` and `runs/auto-electric.npz` for the output paths.
 
