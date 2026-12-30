@@ -1,8 +1,54 @@
 # Fretline Transcription
 
-Turn a guitar recording into timed tablature. The neural model follows overlapping notes and measures pitch motion per string. The original melody models pick one pitch per attack. All three use standard tuning with 22 frets and number the high E string 1.
+Fretline Transcription is a personal research project that turns a guitar recording into editable tablature. A neural network trained in PyTorch on GuitarSet detects overlapping notes and the string each one was played on, and a lead mode tracks bends, vibrato and slides. The result opens offline in a single HTML file with a fretboard view, and can be exported to MIDI or MusicXML.
+
+![Fretline playing Rock in C# from GuitarSet, with scrolling tablature, pitch curves and the sounding frets highlighted](docs/media/rock-in-c-sharp.gif)
+
+## Results
+
+On 30 GuitarSet solos, the compact model scored **88.4% note F1** for pitch and onset, and **81.8% tab F1** when the string also had to be correct. We used player 04's recordings for [development and model selection](#neural-development-results) and excluded that guitarist from training.
+
+## How to run
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the commands from the repository root. Each command uses Python 3.12 and installs its dependencies in an isolated environment.
+
+### Download GuitarSet
+
+Leave the two [GuitarSet v1.1.0](https://zenodo.org/records/3371780) archives zipped in `data/`. Fretline reads the microphone recordings and uses the per-string annotations for training and scoring.
+
+```sh
+mkdir -p data
+for file in annotation.zip audio_mono-mic.zip
+do
+  curl -fL --retry 3 -C - "https://zenodo.org/records/3371780/files/$file?download=1" -o "data/$file"
+done
+```
+
+### Train the model and build the studio
+
+The first command trains the compact model on the CPU and saves it to `runs/neural.npz`. For GPU training, add `--device mps` on Apple Silicon or `--device cuda` on an NVIDIA GPU. The second command bundles the weights and both guitar parts into one HTML file.
+
+```sh
+uv run --no-project --python 3.12 --with torch==2.16.0 --with numpy python -m fretline.neural_benchmark --train --pitch
+uv run --no-project --python 3.12 --with numpy --with wasmtime python -m fretline.player --studio --guitarset '04_Rock1-90-C#' --title 'Rock in C#' --output runs/Fretline.html
+```
+
+Open `runs/Fretline.html` in a browser and press **Space** to play. Press **R** to switch between solo and rhythm, or **?** for [keyboard shortcuts](#practice-player). The finished file works offline without Python or a server.
+
+### Run the tests
+
+The tests use synthetic signals and temporary archives. You can run them before downloading GuitarSet or training the model. Install Chromium once for the Playwright interaction tests.
+
+```sh
+uv run --no-project --python 3.12 --with playwright playwright install chromium --only-shell
+uv run --no-project --python 3.12 --with playwright --with-requirements requirements.txt python -m unittest discover -s tests -v
+```
+
+To include the optional model training, export and WAV decoding tests, add `--with torch==2.16.0 --with scipy` before `python` in the test command.
 
 ## Offline studio
+
+The neural model follows overlapping notes and measures pitch motion per string. The original melody models pick one pitch per attack. All three use standard tuning with 22 frets and number the high E string 1.
 
 For a first listen, try the [study library](docs/library.md). Press **0** to borrow a vibrato from the next note and hear it on an actual guitar bend. **/** opens the other recordings and keeps your place in each one.
 
@@ -32,11 +78,7 @@ For more accurate string choices, record the six open strings separately in one 
 
 Transcription runs in a local worker. A 16-bit PCM WAV follows the Python resampling path. Other codecs, including MP3 and M4A, depend on the browser's audio decoder. A saved copy contains the model and audio, including the other part if you save a paired example. Opening your own recording replaces the current piece in a single-piece studio. The library keeps both in memory. Keep the copy private if the recording is private.
 
-To build the studio, first fit the neural model as described below. The optional `wasmtime` package compiles a small WebAssembly routine when creating the file. The player also works in plain JavaScript. Opening the finished HTML requires neither Python nor a server.
-
-```sh
-uv run --no-project --python 3.12 --with numpy --with wasmtime python -m fretline.player --studio --guitarset '04_Rock1-90-C#' --title 'Rock in C#' --output runs/Fretline.html
-```
+When you [build the studio](#train-the-model-and-build-the-studio), the optional `wasmtime` package compiles a small WebAssembly routine. The player also works in plain JavaScript.
 
 The GuitarSet studio pairs the solo and rhythm recordings. Press **R** to switch the part on the fretboard and **V** to play both in sync. Press **4** to mute the part you are reading and play it yourself. The loop and playback speed carry over when switching parts. In *Rock in C#*, try the rise at 2.6 seconds and the vibrato near 30.3 seconds. The model's estimates can vary between training runs.
 
@@ -44,14 +86,9 @@ For a single recording, replace the GuitarSet and title options with your WAV pa
 
 ## Reproduce the benchmark
 
-Use Python 3.12 and uv. Download the two original archives from [GuitarSet v1.1.0](https://zenodo.org/records/3371780) into `data/`. Leave them zipped. The experiment reads the microphone recordings, with the separate string annotations used for training and scoring.
+After [downloading GuitarSet](#download-guitarset), run the original melody benchmark to fit the string classifier.
 
 ```sh
-mkdir -p data
-for file in annotation.zip audio_mono-mic.zip
-do
-  curl -fL --retry 3 -C - "https://zenodo.org/records/3371780/files/$file?download=1" -o "data/$file"
-done
 uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline.benchmark
 ```
 
@@ -59,14 +96,11 @@ The benchmark writes `runs/strings.npy` and compares acoustic, hand-only and com
 
 ## Transcribe a recording
 
-Use a 16-bit PCM WAV at 16 kHz or higher. Multichannel files are averaged to mono. Run the benchmark once to fit the string model, then run the following commands from the repository root.
+Use a 16-bit PCM WAV at 16 kHz or higher. Multichannel files are averaged to mono. Run the benchmark once to fit the string model, then run the following command from the repository root.
 
 ```sh
 uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline my-solo.wav > runs/tab.csv
-uv run --no-project --python 3.12 --with-requirements requirements.txt python -m unittest discover -s tests -v
 ```
-
-The tests use short synthetic signals and an in-memory recording written into temporary archives. They can run before downloading GuitarSet.
 
 ## Play chords and follow individual strings
 
@@ -168,8 +202,6 @@ Use E to pause and edit a note. Click an outlined fret or choose its string by n
 
 Click a fret number in the scrolling tab to select one note of a chord. J and K visit every note even at a shared attack time. A choice marked “swap” moves a second note to the first string. Choices that would leave two notes ringing on the same string are disabled. Undo reverses both changes. Neural exports use one MIDI channel per string so pitch bends and releases stay independent.
 
-The optional interaction tests use Playwright and its Chromium headless shell. With Chromium installed, run `uv run --no-project --python 3.12 --with playwright --with-requirements requirements.txt python -m unittest discover -s tests`.
-
 The mint marker shows the current fingering. In GuitarSet mode an amber ring marks a different annotated position for the same pitch. The player pairs each detected note with the earliest unused annotation at that pitch within 50 ms. This comparison starts from predictions, so missed notes have no marker. Reference annotations never enter the decoder.
 
 Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. MIDI uses an octave on strings with slides and four semitones on the other strings. The phrase model sustains each note to the following attack or the end of the file. Neural playback uses estimated releases.
@@ -227,3 +259,13 @@ We selected weight 2 for end-to-end tab F1 on player 04 after trying several wei
 With `--suppress-retriggers`, the default search produced 3,135 candidates, 2,030 pitch matches and 1,288 tab matches (70.99% note F1 and 45.04% tab F1). Filtering reduced false positives but lost 118 pitch matches and 112 tab matches, so it remains optional. These scores measure transcription only.
 
 All reported results are development measurements. Player 05 remains reserved for evaluation after settings are frozen.
+
+## Dataset credits
+
+[GuitarSet v1.1.0](https://zenodo.org/records/3371780) by Qingyang Xi, Rachel M. Bittner, Johan Pauwels, Xuzhou Ye and Juan P. Bello (Zenodo, 2019) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The GIF shows Fretline's transcription of the solo and rhythm recordings from `04_Rock1-90-C#`.
+
+Fretline uses [IDMT-SMT-GUITAR](https://doi.org/10.5281/zenodo.7544110) only for [evaluation](docs/idmt.md). The dataset is licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). No IDMT audio is distributed with this repository.
+
+## License
+
+Fretline Transcription is released under the [MIT License](LICENSE).
