@@ -76,28 +76,57 @@ def transition(midi, steps, kind, width, saturated, rng):
     return samples + rng.standard_normal(len(samples)) * .0003
 
 
+TRANSITIONS = ("bend", "slide", "pick", "change", "overlap")
+
+
+def boundary_trial(samples, midi, steps, frame, kind, counts):
+    string = int(np.flatnonzero((OPEN <= midi) & (midi + steps - OPEN <= 22))[0]) + 1
+    events = [polyphony.TimedNote(.1, midi, string, frame / 100),
+              polyphony.TimedNote(frame / 100, midi + steps, string, 1.3)]
+    pitch = melody(samples, events)
+    level = np.sqrt(np.mean(samples.reshape(-1, HOP) ** 2, axis=1))
+    join = lead.rising_bend(samples, pitch, level, (10, midi, string), frame, midi + steps)
+    counts.update(candidates=1, merged=int(join))
+    if kind == "bend":
+        notes = lead.track(samples, events, pitch)
+        if (len(notes) == 1 and notes[0].midi == midi and notes[0].end > 1.2
+                and abs(notes[0].bend - steps * 100) <= 10):
+            counts["complete"] += 1
+
+
 def boundaries(pitches=(44, 50, 55, 60, 64, 69, 76, 82)):
     """Give the lead tracker a second candidate at every transition."""
     rng = np.random.default_rng(39044)
-    totals = {name: Counter() for name in ("bend", "slide", "pick", "change", "overlap")}
+    totals = {name: Counter() for name in TRANSITIONS}
     for midi in pitches:
         for steps in (1, 2, 3):
-            string = int(np.flatnonzero((OPEN <= midi) & (midi + steps - OPEN <= 22))[0]) + 1
-            events = [polyphony.TimedNote(.1, midi, string, .5),
-                      polyphony.TimedNote(.5, midi + steps, string, 1.3)]
             for saturated in (False, True):
                 for kind, counts in totals.items():
                     for width in (.12, .18, .26):
                         samples = transition(midi, steps, kind, width, saturated, rng)
-                        pitch = melody(samples, events)
-                        level = np.sqrt(np.mean(samples.reshape(-1, HOP) ** 2, axis=1))
-                        join = lead.rising_bend(samples, pitch, level, (10, midi, string), 50, midi + steps)
-                        counts.update(candidates=1, merged=int(join))
-                        if kind == "bend":
-                            notes = lead.track(samples, events, pitch)
-                            if (len(notes) == 1 and notes[0].midi == midi and notes[0].end > 1.2
-                                    and abs(notes[0].bend - steps * 100) <= 10):
-                                counts["complete"] += 1
+                        boundary_trial(samples, midi, steps, 50, kind, counts)
+    return totals
+
+
+def shifted_boundaries(trials=180):
+    """Repeat with off-center attack proposals and three delayed reflections."""
+    rng = np.random.default_rng(8342)
+    totals = {}
+    for mode in ("dry", "room"):
+        totals[mode] = {name: Counter() for name in TRANSITIONS}
+        for kind, counts in totals[mode].items():
+            for i in range(trials):
+                midi, steps = int(rng.integers(42, 83)), int(rng.integers(1, 4))
+                frame = 50 + int(rng.integers(-2, 3))
+                width = rng.uniform(.105, .285)
+                samples = transition(midi, steps, kind, width, bool(i % 2), rng)
+                if mode == "room":
+                    dry = samples.copy()
+                    for low, high, gain in [(59, 130, .12), (155, 302, -.06), (569, 703, .08)]:
+                        delay = rng.integers(low, high)
+                        samples[delay:] += gain * dry[:-delay]
+                    samples += rng.standard_normal(len(samples)) * .0025
+                boundary_trial(samples, midi, steps, frame, kind, counts)
     return totals
 
 
@@ -167,10 +196,11 @@ def main():
     parser.add_argument("--model", type=Path, default=Path("runs/neural.npz"))
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--techs", type=Path, help="Directory containing the local Guitar-TECHS ZIP files")
-    source.add_argument("--boundaries", action="store_true", help="Test proposed attacks inside pitch changes")
+    source.add_argument("--boundaries", choices=("aligned", "shifted"), nargs="?", const="aligned",
+                        help="Test proposed attacks inside pitch changes")
     args = parser.parse_args()
     if args.boundaries:
-        print(json.dumps(boundaries(), indent=2))
+        print(json.dumps(shifted_boundaries() if args.boundaries == "shifted" else boundaries(), indent=2))
         return
     model = load_model(args.model)
     if not args.techs:

@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from fretline.expression_benchmark import EXERCISES, boundaries, markers, pluck, score
+from fretline.expression_benchmark import EXERCISES, boundaries, markers, pluck, score, shifted_boundaries
 from fretline.spectrum import RATE
 
 
@@ -13,6 +13,12 @@ class ExpressionBenchmarkTests(unittest.TestCase):
         self.assertEqual(totals["bend"], dict(candidates=18, merged=18, complete=18))
         for kind in ("pick", "change", "slide", "overlap"):
             self.assertEqual(totals[kind], dict(candidates=18, merged=0))
+
+    def test_shifted_proposals_count_each_condition(self):
+        totals = shifted_boundaries(trials=2)
+        for mode in ("dry", "room"):
+            self.assertEqual(sum(c["candidates"] for c in totals[mode].values()), 10)
+            self.assertEqual(totals[mode]["pick"]["merged"], 0)
 
     def test_combined_exercise_bends_and_returns_at_known_times(self):
         samples, truth = pluck(60, EXERCISES[-1], False, np.random.default_rng(17))
