@@ -30,6 +30,16 @@ class MotionTests(unittest.TestCase):
 
 
 class PlayerTests(unittest.TestCase):
+    def test_two_strings_keep_separate_pitch_wheels_and_releases(self):
+        notes = [{"t": 0, "end": 0.2, "string": 2, "midi": 62, "curve": [64] * 20},
+                 {"t": 0, "end": 0.1, "string": 4, "midi": 55, "curve": [55] * 10}]
+        midi = performance(dict(notes=notes, duration=0.3, hop=0.01, pitch=[]))
+        self.assertIn(bytes([0x91, 62, 92, 0, 0x93, 55, 92]), midi)
+        self.assertIn(bytes([0xe1, 0, 96, 0, 0xe3, 0, 64]), midi)
+        self.assertLess(midi.index(bytes([0x83, 55, 0])), midi.index(bytes([0x81, 62, 0])))
+        with self.assertRaises(ValueError):
+            variable_length(-1)
+
     def test_midi_timing_and_wheel_reset(self):
         self.assertEqual(variable_length(128), bytes([129, 0]))
         notes = [{"t": 0, "midi": 69}, {"t": 0.2, "midi": 67}]

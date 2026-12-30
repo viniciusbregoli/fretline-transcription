@@ -8,6 +8,7 @@ from importlib.util import find_spec
 
 from fretline.fingering import Note
 from fretline.player import render
+from fretline.polyphony import TimedNote
 from test_fretline import RATE, tone
 
 
@@ -89,6 +90,42 @@ class PlayerBrowserTests(unittest.TestCase):
         with self.download("t", "tab.csv").open() as exported:
             first = next(csv.DictReader(exported))
         self.assertEqual((first["midi"], first["string"], first["fret"]), ("57", "3", "2"))
+
+    def test_chord_selection_swap_and_export(self):
+        self.notes = [TimedNote(0.1, 60, 3, 0.5), TimedNote(0.1, 64, 2, 0.7)]
+        self.reference = [Note(0.1, 60, 2), Note(0.1, 64, 3)]
+        self.open_example("Chord")
+        p = self.page
+        midi = p.evaluate("song.midi")
+        self.assertEqual(midi, p.evaluate("expressiveMidi(song)"))
+        p.keyboard.press("e")
+        self.assertEqual(p.evaluate("sounding(audio.currentTime)"), [0, 1])
+        for key, index in [("k", 1), ("j", 0), ("d", 1)]:
+            p.keyboard.press(key)
+            self.assertEqual(p.evaluate("current(audio.currentTime)"), index)
+        p.keyboard.press("3")
+        self.assertEqual(p.evaluate("notes.map(n=>n.string)"), [2, 3])
+        self.assertTrue(p.locator("#jump").is_disabled())
+        self.assertNotEqual(midi, p.evaluate("song.midi"))
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("song.midi"), midi)
+        p.keyboard.press("Control+Shift+z")
+        with self.download("t", "chord.csv").open() as exported:
+            rows = list(csv.DictReader(exported))
+        self.assertEqual([(r["string"], r["end_s"]) for r in rows], [("2", "0.5"), ("3", "0.7")])
+        self.assertEqual(p.evaluate("sounding(0.6)"), [1])
+        self.assertEqual(p.evaluate("current(0.8)"), -1)
+
+    def test_occupied_string_can_block_an_impossible_swap(self):
+        self.notes = [TimedNote(0.1, 40, 6, 0.7), TimedNote(0.1, 50, 5, 0.3)]
+        self.open_example("Low E")
+        p = self.page
+        p.keyboard.press("e")
+        p.keyboard.press("k")
+        p.keyboard.press("6")
+        self.assertIn("occupied", p.locator("#status").inner_text())
+        self.assertEqual(p.evaluate("notes.map(n=>n.string)"), [6, 5])
+        self.assertTrue(p.locator("#undo").is_disabled())
 
     def test_shortcuts_preserve_text_input_and_switch_audio(self):
         p = self.page
