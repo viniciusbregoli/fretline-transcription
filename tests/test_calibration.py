@@ -18,13 +18,15 @@ from test_neural import activations
 STRETCH = (0.023, 0.12, 0.061, 0.22, 0.8, 1.7)
 
 
-def pluck(midi, slope, rate=RATE, cents=0):
+def pluck(midi, slope, rate=RATE, cents=0, *, even_only=False):
     """A stiff string has increasingly sharp upper partials."""
     t = np.arange(int(0.62 * rate)) / rate
     hz = 440 * 2 ** ((midi + cents / 100 - 69) / 12)
     stiffness = np.log(2) / 600 * slope * 2 ** ((midi - 64) / 6)
     result = np.zeros_like(t)
     for k in range(1, 19):
+        if even_only and k % 2:
+            continue
         frequency = hz * k * np.sqrt(1 + stiffness * (k ** 2 - 1))
         if frequency < 0.48 * rate:
             result += np.sin(2 * np.pi * frequency * t) * np.exp(-t * (0.8 + 0.2 * k)) / k ** 1.1
@@ -49,6 +51,10 @@ class CalibrationTests(unittest.TestCase):
             scores = string_scores(audio, np.array([0]), np.array([64]), STRETCH)
             self.assertEqual(int(scores.argmax()), i)
             self.assertAlmostEqual(float(scores.sum()), 1)
+
+    def test_calibration_falls_back_to_even_partials_when_the_fundamental_is_missing(self):
+        samples = np.concatenate([pluck(m, s, even_only=m == 50) for m, s in zip(OPEN, STRETCH, strict=True)])
+        np.testing.assert_allclose(calibrate(samples, RATE).stretch, STRETCH, rtol=0.025)
 
     def test_measurements_across_batches_and_at_the_end_of_audio(self):
         audio = pluck(60, STRETCH[2])
