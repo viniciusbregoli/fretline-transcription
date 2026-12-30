@@ -114,24 +114,44 @@ class NetworkTests(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("torch"), "Requires PyTorch for export")
     def test_temporal_release_training_and_eight_output_export(self):
+        for architecture in ["temporal", "extended"]:
+            with self.subTest(architecture=architecture):
+                self.check_release_export(architecture)
+
+    def check_release_export(self, architecture):
         import torch
         from fretline.training import GuitarNetwork, loss
 
         torch.manual_seed(3)
-        net = GuitarNetwork("temporal")
+        net = GuitarNetwork(architecture)
         x = torch.rand(138, 648)
         y = targets(138, [TimedNote(0.1, 57, 4, 2.6)], releases=True)
         scores = net(x[None])
         loss(scores, torch.from_numpy(y[None])).backward()
         self.assertGreater(float(net.output.weight.grad[8].abs().sum()), 0)
         with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "temporal.npz"
+            path = Path(d) / f"{architecture}.npz"
             np.savez(path, **net.export(x))
             model = load_model(path)
-        self.assertEqual(model.architecture, "temporal")
+        self.assertEqual(model.architecture, architecture)
         self.assertEqual(model.layers[-1][1].shape, (8,))
         expected = net(x[None])[0, ..., :8].detach().numpy()
         np.testing.assert_allclose(predict(x.numpy(), model), expected, atol=1e-5)
+
+    @unittest.skipUnless(find_spec("torch"), "Requires PyTorch for training")
+    def test_equalization_preserves_silence_and_matches_both_spectral_windows(self):
+        import torch
+        from fretline.training import equalize
+
+        torch.manual_seed(42)
+        features = torch.ones(2, 3, 648)
+        features[:, 0] = 0
+        result = equalize(features)
+        self.assertEqual(torch.count_nonzero(result[:, 0]).item(), 0)
+        self.assertTrue((result >= 0).all())
+        torch.testing.assert_close(result[..., :324], result[..., 324:])
+        torch.testing.assert_close(result[:, 1], result[:, 2])
+        self.assertFalse(torch.equal(result[0], result[1]))
 
 
 class PolyphonyTests(unittest.TestCase):

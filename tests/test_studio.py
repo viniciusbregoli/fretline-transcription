@@ -100,7 +100,12 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def test_temporal_worker_matches_numpy_with_and_without_simd(self):
-        layout = LAYOUTS["temporal"]
+        for architecture in ["temporal", "extended"]:
+            with self.subTest(architecture=architecture):
+                self.check_worker(architecture)
+
+    def check_worker(self, architecture):
+        layout = LAYOUTS[architecture]
         rng = np.random.default_rng(42)
         layers = []
         channels = layout.partials.shape[1] + 1
@@ -110,7 +115,7 @@ class StudioTests(unittest.TestCase):
             kernel = rng.normal(0, 1 / np.sqrt(size * size * channels), shape).astype("f")
             layers.append((kernel, rng.normal(0, .05, width).astype("f")))
             channels = width
-        model = Network(layers, "temporal")
+        model = Network(layers, architecture)
         # Exercise the worker across the 128-frame boundary and both file ends.
         features = (np.arange(139 * 648, dtype="f").reshape(139, 648) % 71) / 13
         expected = predict(features, model)[[0, 93, 126, 127, 128, 129, 138]]
