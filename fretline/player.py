@@ -118,7 +118,10 @@ def recording_data(samples, rate, notes, title, reference=None, source=None):
     data.update(title=title, audio=audio_uri(samples, rate),
                 midi=base64.b64encode(performance(data)).decode("ascii"))
     if reference is not None:
+        reference = list(reference)
         data.update(reference=compare(notes, reference), source=source)
+        if isinstance(notes[0], TimedNote):
+            data["anchors"] = [[n.time, n.midi, n.string] for n in reference]
     return data
 
 
@@ -127,9 +130,10 @@ def document(data, model=None, *, bank=None, library=None):
 
     template = Path(__file__).with_name("player.html").read_text()
     template = embed(template, model, library=library)
-    for token, extension in (("STYLE", "css"), ("DIALOG", "html"), ("EDITOR", "js")):
-        content = Path(__file__).with_name("shape." + extension).read_text()
-        template = template.replace("__SHAPE_" + token + "__", content)
+    for panel in ("shape", "note"):
+        for token, extension in (("STYLE", "css"), ("DIALOG", "html"), ("EDITOR", "js")):
+            content = Path(__file__).with_name(f"{panel}.{extension}").read_text()
+            template = template.replace(f"__{panel.upper()}_{token}__", content)
     playback = "\n".join(Path(__file__).with_name(name).read_text()
                          for name in ("levels.js", "retune.js", "playback.js"))
     template = template.replace("__PLAYBACK__", playback)

@@ -1,0 +1,49 @@
+#notePanel{width:min(750px,96%);max-height:94dvh;padding:20px 24px;font-size:13px}
+#notePanel::backdrop{background:#070a09cc}
+#notePanel .group{gap:6px;flex-wrap:wrap}
+#notePanel button{min-height:34px;width:auto;background:#222a25;padding:7px 11px;border:1px solid var(--line);justify-content:center}
+#notePanel button:enabled:hover{border-color:var(--low)}
+#notePanel button[aria-pressed=true],#notePanel #noteApply{color:#102017;background:var(--mint)}
+#notePanel button[aria-pressed=true] kbd,#notePanel #noteApply kbd{color:inherit;border-color:#468563}
+#notePanel #noteDelete{color:#f7a18a}
+#notePanel #noteDelete[aria-pressed=true],#notePanel[data-remove] #noteApply{background:#f7a18a;color:#291408}
+#notePanel[data-remove] #noteApply kbd,#noteDelete[aria-pressed=true] kbd{border-color:#854733}
+#noteTitle{font-size:20px;margin:3px 0 0;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+#noteView{height:190px;background:#101512;border:1px solid var(--line);border-radius:9px;margin:12px 0 10px;cursor:ew-resize;touch-action:none}
+#noteMotion{margin-left:auto;color:var(--gold)}
+#noteControls{padding:0;border:0;margin:16px 0 0;min-width:0}
+#noteControls legend{padding:0;margin-bottom:6px}
+#noteStrings,#noteFields{display:grid;gap:6px;grid-template-columns:repeat(6,1fr)}
+#noteStrings button{font:14px var(--mono)}
+#noteFields{grid-template-columns:.83fr 1.1fr 1.1fr;gap:14px;margin-top:14px}
+#noteFields label{display:block;margin-bottom:7px;color:var(--low);font-size:12px}
+#noteFields label kbd{margin-left:2px}
+#noteFields>div>div{display:flex;border:1px solid var(--line);border-radius:7px;background:#101512}
+#noteFields>div{min-width:0}
+#noteFields button{font-size:18px;width:38px;flex-shrink:0;border:none;padding:0}
+#noteFields button:first-child{border-radius:6px 0 0 6px}
+#noteFields button:last-child{border-radius:0 6px 6px 0}
+#noteFields input{background:transparent;border:none;width:100%;min-width:0;padding:2px;text-align:center;font:16px var(--mono);appearance:textfield}
+#noteFields input::-webkit-inner-spin-button{appearance:none}
+#noteHint,#noteHelp{color:var(--low);font-size:12px}
+#noteHint{margin:9px 0 12px;min-height:1.4em}
+#noteHint[data-warning]{color:var(--gold)}
+#noteHelp{margin-top:14px;border-top:1px solid var(--line);padding-top:11px}
+@media(max-width:590px){
+ #notePanel{padding:13px}
+ #noteTitle{font-size:17px}
+ #notePanel button{font-size:12px;gap:4px;padding:6px 8px}
+ #noteView{height:155px}
+ #noteFields{grid-template-columns:1fr;gap:7px}
+ #noteFields>div{display:grid;align-items:center;grid-template-columns:40% 60%}
+ #noteFields label{margin:0}
+ #noteStrings button{font-size:13px;min-width:0;padding-inline:0}
+ #noteStrings kbd{padding-inline:2px}
+ #notePanel #noteHelp{font-size:11px}
+}
+@media(max-width:380px){
+ #notePanel button{font-size:11px;padding-inline:6px}
+ #noteFields label kbd{padding:2px;margin-left:0}
+ #noteListen button{gap:2px}
+ #notePanel #noteDelete kbd{display:none}
+}

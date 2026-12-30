@@ -2,7 +2,7 @@ const practice=$("practice");
 let practiceState=null;
 
 function hasTarget(note){
-  return (note.measured||note).curve?.filter(m=>m!=null).length>=12;
+  return recordedNote(note)?.curve?.filter(m=>m!=null).length>=12;
 }
 
 function comparePitch(target,reply){
@@ -104,10 +104,10 @@ function choosePractice(direction){
   state.at=next;
   const i=state.indices[next],entry=notes[i];
   // The comparison still plays the recording after edits to the tab.
-  const n=entry.measured?{...entry,...entry.measured,measured:null}:entry;
+  const n=recordedNote(entry);
   state.target={url:song.audio,note:n};
   state.tab={url:URL.createObjectURL(playbackWave(synthesize(false,i))),
-    note:{t:0,end:n.end-n.t,midi:n.midi,curve:Array(n.curve.length).fill(n.midi)}};
+    note:{t:0,end:entry.end-entry.t,midi:entry.midi,curve:Array(entry.curve.length).fill(entry.midi)}};
   state.reply=state.replies.get(i);
   state.comparison=state.reply||state.tab;
   $("practiceTitle").textContent=nameOf(n.midi)+" · String "+n.string+" · Fret "+n.fret;

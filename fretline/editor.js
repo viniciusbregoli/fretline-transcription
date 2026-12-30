@@ -108,9 +108,51 @@ function showPositions(index){
   }
 }
 
+function matchPositions(){
+  if(!song.anchors)return;
+  const byPitch=new Map();
+  for(const [time,midi,string] of song.anchors){
+    if(!byPitch.has(midi))byPitch.set(midi,[]);
+    byPitch.get(midi).push({time,string});
+  }
+  song.reference=notes.map(n=>{
+    const candidates=byPitch.get(n.midi);
+    const index=candidates?.findIndex(p=>Math.abs(p.time-n.t)<=.050000001);
+    if(index==null||index<0)return null;
+    const [{string}]=candidates.splice(index,1);
+    return {string,fret:n.midi-openStrings[string-1]};
+  });
+}
+
+function placeNote(change,undo){
+  const {note,before,after}=change;
+  const [remove,place]=undo?[after,before]:[before,after];
+  if(remove)notes.splice(remove.index,1);
+  if(place){
+    for(const key of Object.keys(note))delete note[key];
+    Object.assign(note,place.value);
+    notes.splice(place.index,0,note);
+  }
+  if(change.cut){
+    if(undo){
+      song.cuts.pop();
+      if(!song.cuts.length)delete song.cuts;
+    }else (song.cuts??=[]).push(change.cut);
+  }
+  last=notes.length-1;
+  selected=-1;
+  matchPositions();
+  return place?.index??Math.min(remove.index,last);
+}
+
 function applyEdit(changes,undo=false){
-  const pitchChange=changes[0].pitch;
+  const pitchChange=changes[0].pitch||changes[0].note;
+  let focusIndex;
   for(const change of changes){
+    if(change.note){
+      focusIndex=placeNote(change,undo);
+      continue;
+    }
     const note=notes[change.index];
     const value=undo?change.before:change.after;
     if(change.pitch){
@@ -123,15 +165,16 @@ function applyEdit(changes,undo=false){
     }
   }
   if(independent)song.midi=expressiveMidi(song);
+  shown=-1;
   if(pitchChange||song.pairs&&song.cue){
     const index=song.cue?.strings.indexOf(soloString);
     configureRecording();
     if(index>=0)soloString=song.cue?.strings[index]??null;
   }
   if(pitchChange||useSamples||soloString||song.cue)clearRenderedTab();
-  shown=-1;
   updateEdits();
-  draw();
+  if(focusIndex!=null)selectNote(focusIndex);
+  else draw();
   if(editing)$("strings").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
 }
 
@@ -158,7 +201,7 @@ function moveHistory(forward){
   if(!edit)return;
   (forward?undoStack:redoStack).push(edit);
   audio.pause();
-  selectNote(edit[0].index);
+  if(!edit[0].note)selectNote(edit[0].index);
   applyEdit(edit,!forward);
 }
 
