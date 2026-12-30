@@ -48,7 +48,7 @@ function shapes(group,tuning){
   return {chosen,possible};
 }
 
-function assign(events,tuning){
+function assign(events,tuning,weight=1.25){
   const back=[];
   let costs=new Float64Array(19);
   for(let i=0;i<events.length;){
@@ -65,7 +65,7 @@ function assign(events,tuning){
           const n=chosen[k],s=strings[k],fret=n.midi-tuning[s];
           const stretch=Math.max(hand-fret,fret-hand-3);
           const reach=fret===0?.5:stretch<=0?0:stretch===1?1:2.5+.01*Math.abs(hand-fret);
-          sum+=reach-1.25*n.strings[s];
+          sum+=reach-weight*n.strings[s];
         }
         if(sum<best){best=sum;fingers[h]=strings}
       }
@@ -88,9 +88,10 @@ function assign(events,tuning){
   }
 }
 
-function decode(logits,model,duration){
+function decode(logits,model,duration,mono){
   const events=attacks(logits,model,duration);
-  assign(events,model.openStrings);
+  if(model.profile)applyProfile(mono,events,model.profile);
+  assign(events,model.openStrings,model.profile?1:1.25);
   const free=Array(6).fill(duration),notes=[],row=model.position.length*8;
   for(let i=events.length-1;i>=0;i--){
     const {string,midi,frame,bin}=events[i];

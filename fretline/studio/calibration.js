@@ -1,0 +1,100 @@
+// Keep the peak search and string comparison in step with inharmonicity.py.
+function partialPairs(mono){
+  const size=2048,bins=2*size,window=new Float64Array(size);
+  const taper=hann(size),fft=fourier(bins);
+  function sample(frame,midi){
+    for(let i=0;i<size;i++)window[i]=(mono[frame*hop+i]??0)*taper[i];
+    const spectrum=fft.magnitude(window);
+    spectrum[bins/2]=0;
+    const base=440*2**((midi-69)/12)*bins/sampleRate;
+    const peaks=[];
+    for(let k=1;k<=16;k++){
+      const center=base*k;
+      if(center>=bins/2)break;
+      const radius=center*Math.min(.045,.38/k);
+      let peak=0,best=-1;
+      function check(x){
+        const j=limit(Math.round(x),1,bins/2-1);
+        if(spectrum[j]>best){best=spectrum[j];peak=j}
+      }
+      for(let i=-12;i<=12;i++)check(center+radius*i/12);
+      const coarse=peak;
+      best=-1;
+      for(let i=-6;i<=6;i++)check(coarse+i);
+      const log=j=>Math.log(Math.max(spectrum[j],1e-12));
+      const a=log(peak-1),b=log(peak),c=log(peak+1);
+      if(b<=a||b<c)continue;
+      const curve=2*b-a-c;
+      const shift=limit(.5*(c-a)/Math.max(1e-8,curve),-.5,.5);
+      const cents=1200*Math.log2((peak+shift)/center);
+      if(Math.abs(cents)>=90)continue;
+      const amplitude=Math.exp(b+.25*(c-a)*shift);
+      let near=0;
+      for(const j of [-8,-6,-4,4,6,8])near=Math.max(near,spectrum[limit(peak+j,0,bins/2)]);
+      const isolation=amplitude/Math.max(Math.hypot(amplitude,near),1e-12);
+      const shape=1/Math.hypot(1,(4*curve-1.35)/.45);
+      peaks.push({k,cents,strength:Math.sqrt(amplitude)*isolation*shape*k});
+    }
+
+    const ratio=2**((midi-64)/6),pairs=[];
+    let total=0;
+    for(let i=0;i<peaks.length;i++){
+      for(let j=i+1;j<peaks.length;j++){
+        const low=peaks[i],high=peaks[j];
+        const delta=high.cents-low.cents;
+        const scale=(high.k**2-low.k**2)*ratio;
+        const weight=low.strength*high.strength*Math.min(scale/50,1);
+        const tolerance=(1+2/low.k**1.15)/Math.sqrt(Math.min(1,ratio));
+        pairs.push({delta,scale,weight,tolerance});
+        total+=weight;
+      }
+    }
+    for(const pair of pairs)pair.weight/=Math.max(total,1e-12);
+    return pairs;
+  }
+  return sample;
+}
+
+function agreement(pairs,slope){
+  let vote=0;
+  for(const {delta,scale,weight,tolerance} of pairs){
+    const expected=scale*slope;
+    const error=(delta-expected)/(tolerance+.07*Math.abs(expected));
+    vote+=weight/(1+error*error);
+  }
+  return vote;
+}
+
+function calibrate(mono,tuning){
+  const pitch=melody(mono,[]),sample=partialPairs(mono);
+  const estimates=tuning.map(()=>[]);
+  for(let t=0;t+12<pitch.length;t+=2){
+    const segment=pitch.subarray(t+2,t+11);
+    const s=tuning.findIndex(open=>segment.every(m=>Math.abs(m-open)<.45));
+    if(s<0)continue;
+    const pairs=sample(t/2,tuning[s]);
+    pairs.sort((a,b)=>a.delta/a.scale-b.delta/b.scale);
+    let sum=0;
+    const middle=pairs.find(pair=>(sum+=pair.weight)>=.5);
+    if(!middle)continue;
+    const slope=middle.delta/middle.scale;
+    if(slope>0&&agreement(pairs,slope)>=.35)estimates[s].push(slope);
+  }
+  return estimates.map((values,s)=>{
+    const stretch=quantile(values,.5);
+    if(values.length<3||!(stretch>0&&stretch<100)){
+      throw new Error("Could not measure string "+(s+1)+". Play it alone and let it ring.");
+    }
+    return stretch;
+  });
+}
+
+function applyProfile(mono,events,profile){
+  const sample=partialPairs(mono);
+  for(const event of events){
+    const pairs=sample(event.frame,event.midi);
+    const scores=profile.map(slope=>Math.exp(12*agreement(pairs,slope)));
+    const sum=scores.reduce((a,b)=>a+b,0);
+    for(let i=0;i<6;i++)event.strings[i]=.5*event.strings[i]+3*scores[i]/sum;
+  }
+}

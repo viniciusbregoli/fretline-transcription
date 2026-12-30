@@ -43,7 +43,7 @@ function transcribe(samples,rate,model,progress){
   progress("Measuring overtones",.08);
   const features=spectrum(mono,model);
   const scores=predict(features,model,f=>progress("Finding notes",.19+.6*f));
-  const notes=decode(scores,model,duration);
+  const notes=decode(scores,model,duration,mono);
   if(!notes.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
   progress("Following pitch on each string",.82);
   const performance=track(mono,notes);
@@ -53,6 +53,11 @@ function transcribe(samples,rate,model,progress){
 
 self.onmessage=({data})=>{
   try{
+    if(data.calibrate){
+      const profile=calibrate(resample(data.samples,data.rate),data.model.openStrings);
+      self.postMessage({profile});
+      return;
+    }
     const result=transcribe(data.samples,data.rate,data.model,(label,value)=>self.postMessage({label,value}));
     self.postMessage({result});
   }catch(error){
