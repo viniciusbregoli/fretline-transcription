@@ -180,7 +180,8 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 <div id="markers"></div>
 <div role="status" id="status"></div>
 <footer class="row">
-<span>Estimated notes · Standard tuning</span>
+<span id="standard">Estimated notes · Standard tuning</span>
+<button id="instrument" hidden>Calibrate guitar <kbd>I</kbd></button>
 <div class="group"><button id="saveTab">Tab CSV <kbd>T</kbd></button><button id="savePitch" hidden>Pitch CSV <kbd>C</kbd></button></div>
 <span><kbd>Space</kbd> Play &nbsp; <kbd>J</kbd> <kbd>K</kbd> Notes &nbsp; <kbd>?</kbd> Keys</span>
 </footer>
@@ -192,6 +193,7 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 <dialog id="import" aria-labelledby="importTitle">
 <h2 id="importTitle">Open a guitar recording</h2>
 <p id="fileHint">Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.</p>
+<p id="calibrationHint" hidden>Play each open string separately, from low E to high E. Let each ring for a second, then mute it before the next. Choose that recording here. Only the six measurements are kept for future imports.</p>
 <input type="file" id="localFile" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm" hidden>
 <p id="fileName"></p>
 <p id="unsaved" hidden>This take has edits. Save a copy to keep them before replacing it.</p>
@@ -200,6 +202,7 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 <p role="alert" id="fileError"></p>
 <div class="group">
 <button id="saveFirst" hidden>Save copy</button>
+<button id="clearGuitar" hidden>Clear calibration</button>
 <button id="pick">Choose audio</button>
 <button id="replace" hidden>Replace take</button>
 <button id="cancelFile">Cancel <kbd>Esc</kbd></button>
@@ -578,7 +581,12 @@ function configureRecording(){
   $("savePitch").hidden=!independent;
   if(independent)commands.push(["C","Export pitch curves by string",pitchCSV,"savePitch"]);
   $("open").hidden=!canImport;
-  if(canImport)commands.push(["O","Open a local guitar recording",()=>openRecording(),"open"]);
+  $("standard").hidden=canImport;
+  $("instrument").hidden=!canImport;
+  if(canImport){
+    commands.push(["O","Open a local guitar recording",()=>openRecording(),"open"],
+      ["I","Calibrate guitar strings for new imports",()=>openRecording(null,true),"instrument"]);
+  }
   $("parts").hidden=!song.partner;
   if(song.partner){
     $("soloPart").setAttribute("aria-pressed",song.part==="Solo");

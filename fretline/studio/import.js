@@ -1,5 +1,15 @@
 const importer=$("import"),picker=$("localFile");
+const studioModel=JSON.parse($("weights").textContent);
 let worker=null,importId=0,pendingFile=null,returnFocus=null;
+let calibrating=false;
+
+function setProfile(profile){
+  studioModel.profile=profile;
+  // Save only the coefficients. An imported calibration take stays out of the copy.
+  shell.querySelector("#weights").textContent=JSON.stringify(studioModel);
+  $("instrument").firstChild.textContent=profile?"Guitar calibrated ":"Calibrate guitar ";
+}
+setProfile(studioModel.profile??null);
 
 // Match Python exactly on PCM WAV files. Let the browser handle other codecs.
 function pcmWav(buffer){
@@ -64,7 +74,11 @@ function cancelImport(){
 }
 function importView(stage){
   const running=stage==="running",confirm=stage==="confirm";
-  $("fileHint").hidden=running||confirm;
+  $("importTitle").textContent=calibrating?"Calibrate your guitar":
+    studioModel.profile?"Open a recording with calibration":"Open a guitar recording";
+  $("fileHint").hidden=running||confirm||calibrating;
+  $("calibrationHint").hidden=running||!calibrating;
+  $("clearGuitar").hidden=running||!calibrating||!studioModel.profile;
   $("unsaved").hidden=$("saveFirst").hidden=$("replace").hidden=!confirm;
   $("progress").hidden=!running;
   $("pick").hidden=running||confirm;
@@ -73,8 +87,9 @@ function importView(stage){
   $("progress").value=0;
   $(running?"cancelFile":confirm?"saveFirst":"pick").focus();
 }
-function openRecording(file){
+function openRecording(file,calibration=false){
   if(importer.open||dialog.open)return;
+  calibrating=calibration;
   returnFocus=dialog.contains(document.activeElement)?focusBeforeDialog:document.activeElement;
   audio.pause();
   $("fileName").textContent="";
@@ -86,7 +101,7 @@ function requestImport(file){
   if(!file||worker)return;
   pendingFile=file;
   $("fileName").textContent=file.name;
-  if(hasEdits())importView("confirm");
+  if(!calibrating&&hasEdits())importView("confirm");
   else startImport();
 }
 async function startImport(){
@@ -103,6 +118,7 @@ async function startImport(){
   try{
     const {samples,rate}=await decodeFile(file);
     if(id!==importId)return;
+    if(calibrating)$("fileStage").textContent="Measuring the six strings";
     const source=new Blob([$("transcriber").textContent],{type:"text/javascript"});
     const url=URL.createObjectURL(source);
     try{worker=new Worker(url)}
@@ -111,6 +127,12 @@ async function startImport(){
     worker.onmessage=async({data})=>{
       if(id!==importId)return;
       if(data.error){fail(data.error);return}
+      if(data.profile){
+        setProfile(data.profile);
+        closeImport();
+        $("status").textContent="Six strings measured. Press O to open a take or save a copy to keep this calibration.";
+        return;
+      }
       if(!data.result){
         $("fileStage").textContent=data.label+" · "+Math.round(100*data.value)+"%";
         $("progress").value=data.value;
@@ -119,7 +141,7 @@ async function startImport(){
       try{
         const result=data.result;
         result.title=file.name.replace(/\.[^.]+$/,"")||"Guitar take";
-        result.source="Local recording";
+        result.source=studioModel.profile?"Local recording · Calibrated":"Local recording";
         result.midi=expressiveMidi(result);
         result.audio=await audioData(file);
         if(id!==importId)return;
@@ -128,8 +150,7 @@ async function startImport(){
         $("status").textContent=notes.length+" notes detected. Press Space to listen.";
       }catch(error){fail(error.message)}
     };
-    const model=JSON.parse($("weights").textContent);
-    worker.postMessage({samples,rate,model},[samples.buffer]);
+    worker.postMessage({samples,rate,model:studioModel,calibrate:calibrating},[samples.buffer]);
   }catch(error){fail(error.message)}
 }
 
@@ -144,6 +165,11 @@ $("pick").onclick=()=>picker.click();
 picker.onchange=()=>requestImport(picker.files[0]);
 $("saveFirst").onclick=saveCopy;
 $("replace").onclick=startImport;
+$("clearGuitar").onclick=()=>{
+  setProfile(null);
+  closeImport();
+  $("status").textContent="Calibration cleared for future imports.";
+};
 $("cancelFile").onclick=closeImport;
 window.addEventListener("dragover",event=>{
   if(!event.dataTransfer.types.includes("Files"))return;

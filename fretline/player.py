@@ -148,6 +148,8 @@ def main():
             notes = transcribe(samples, rate, model)
             label = "Rhythm" if part == "comp" else "Solo"
             source = f"GuitarSet v1.1.0 · {args.guitarset} · {label}"
+            if args.profile:
+                source += " · Calibrated"
             data = recording_data(samples, rate, notes, title, reference, source)
             data["part"] = label
             return data
