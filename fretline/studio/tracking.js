@@ -107,11 +107,10 @@ function followBends(samples,notes,pitch){
   return kept;
 }
 
-function detuning(mag,midi){
+function partialPeaks(mag,midi,count){
   const fundamental=440*2**((midi-69)/12)*4096/sampleRate;
   const partials=[];
-  let total=0;
-  for(let k=1;k<=6;k++){
+  for(let k=1;k<=count;k++){
     const f=fundamental*k,radius=f*(2**(.6/12)-1)+1.5;
     let peak=1,amp=-1;
     for(let i=-6;i<=6;i++){
@@ -127,11 +126,14 @@ function detuning(mag,midi){
     const shift=limit((right-left)/Math.max(2*(2*amp-left-right),1e-8),-.5,.5);
     const delta=12*Math.log2((peak+shift)/f);
     if(Math.abs(delta)>.6)continue;
-    partials.push({delta,weight:amp*f});
-    total+=amp*f;
+    partials.push({delta,weight:amp*f,base:amp*f,hz:(peak+shift)*sampleRate/4096});
   }
+  return partials.sort((a,b)=>a.delta-b.delta);
+}
+
+function detuning(partials,width){
   if(!partials.length)return NaN;
-  partials.sort((a,b)=>a.delta-b.delta);
+  const total=partials.reduce((sum,p)=>sum+p.weight,0);
   let median=0,cumulative=0;
   for(const p of partials){
     cumulative+=p.weight;
@@ -139,11 +141,109 @@ function detuning(mag,midi){
   }
   let value=0,mass=0;
   for(const p of partials){
-    const weight=p.weight*Math.exp(-.5*((p.delta-median)/.12)**2);
+    const weight=p.weight*Math.exp(-.5*((p.delta-median)/width)**2);
     value+=weight*p.delta;
     mass+=weight;
   }
-  return mass>1e-6?midi+value/mass:NaN;
+  return mass>1e-6?value/mass:NaN;
+}
+
+function separatePeaks(peaks,frequencies,index,discount){
+  for(const p of peaks){
+    let gap=Infinity;
+    for(let i=0;i<frequencies.length;i++){
+      if(i===index)continue;
+      const f=frequencies[i],multiple=limit(Math.round(p.hz/f),1,24);
+      gap=Math.min(gap,Math.abs(p.hz-f*multiple));
+    }
+    p.weight=p.base*(1-discount/(1+(gap/24)**2));
+  }
+}
+
+function chordFrame(mag,active,observations){
+  const frequencies=active.map(n=>440*2**((n.midi-69)/12));
+  const peaks=active.map(n=>partialPeaks(mag,n.midi,6));
+  const initial=peaks.map((row,i)=>{
+    separatePeaks(row,frequencies,i,.75);
+    return detuning(row,.2);
+  });
+  // A few cents of detuning can move a high partial into another string's peak.
+  const tuned=frequencies.map((f,i)=>f*2**((initial[i]||0)/12));
+  active.forEach((note,i)=>{
+    separatePeaks(peaks[i],tuned,i,.9);
+    note.curve.push(initial[i]);
+    observations.get(note).push(peaks[i]);
+  });
+}
+
+function movingPitch(values,i){
+  let lo=Infinity,hi=-Infinity,speed=0,change=0,fastest=0,previous,last;
+  for(let j=i-4;j<=i+4;j++){
+    const v=values[limit(j,0,values.length-1)];
+    if(!Number.isFinite(v))return true;
+    lo=Math.min(lo,v);
+    hi=Math.max(hi,v);
+    if(last!==undefined){
+      const step=v-last;
+      fastest=Math.max(fastest,Math.abs(step));
+      speed+=Math.abs(step);
+      if(previous!==undefined)change+=Math.abs(step-previous);
+      previous=step;
+    }
+    last=v;
+  }
+  return hi-lo>.07&&fastest<.22&&change<.85*speed;
+}
+
+function refineChord(note,peaks,prior){
+  const raw=note.curve.slice(),adjusted=raw.slice();
+  const protectedPitch=new Set();
+  peaks.forEach((row,i)=>{
+    if(!row)return;
+    const value=raw[i]=detuning(row,.18);
+    let support=0,total=0;
+    for(const p of row){
+      total+=p.weight;
+      if(Math.abs(p.delta-value)<.07)support+=p.weight;
+      if(Number.isFinite(prior))p.weight/=1+((p.delta-prior)/.15)**2;
+    }
+    if(Math.abs(value)>.35&&support>.75*total)protectedPitch.add(i);
+    adjusted[i]=detuning(row,.18);
+  });
+  const last=raw.length-1,half=Math.floor(last/2);
+  note.curve=raw.map((value,i)=>{
+    if(!peaks[i]||protectedPitch.has(i)||movingPitch(raw,i))return value;
+    const center=limit(i,Math.min(half,4),last-Math.min(half,2));
+    const local=array(9,j=>adjusted[limit(center+j-4,0,last)]);
+    return local.every(Number.isFinite)?quantile(local,.5):value;
+  });
+}
+
+function refineChords(notes,observations){
+  const tuning=array(6,()=>({all:[],frets:new Map()}));
+  for(const n of notes){
+    const {all,frets}=tuning[n.string-1];
+    if(!frets.has(n.midi))frets.set(n.midi,[]);
+    for(let i=3;i<n.curve.length-3;i++){
+      const v=n.curve[i];
+      if(Math.abs(v)<.4){
+        all.push(v);
+        frets.get(n.midi).push(v);
+      }
+    }
+  }
+  for(const group of tuning){
+    if(group.all.length<60)continue;
+    group.usual=quantile(group.all,.5);
+    for(const [pitch,values] of group.frets){
+      group.frets.set(pitch,values.length>=50?quantile(values,.5):group.usual);
+    }
+  }
+  for(const note of notes){
+    const group=tuning[note.string-1];
+    const prior=group.all.length>=60?group.frets.get(note.midi):NaN;
+    refineChord(note,observations.get(note),prior);
+  }
 }
 
 function measureMotion(note){
@@ -184,11 +284,13 @@ function track(samples,events,lead=false,tuning=null,pairs=false){
   if(lead)return trackLead(samples,initial,dominant,tuning);
   const notes=pairs?followPairs(samples,initial):initial;
   const window=new Float32Array(1280),fft=fourier(4096),taper=hann(1280);
+  const observations=new Map();
   let next=0,active=[];
   for(let t=0;t<dominant.length;t++){
     while(next<notes.length&&Math.round(notes[next].t*100)<=t){
       const n=notes[next++];
       n.curve=[];
+      observations.set(n,[]);
       active.push(n);
     }
     active=active.filter(n=>Math.round(n.end*100)>t);
@@ -196,16 +298,25 @@ function track(samples,events,lead=false,tuning=null,pairs=false){
     const start=t*160-640;
     for(let i=0;i<1280;i++)window[i]=(samples[start+i]??0)*taper[i];
     const mag=fft.magnitude(window);
-    for(const n of active){
-      let value=detuning(mag,n.midi);
+    if(active.length>1){
+      chordFrame(mag,active,observations);
+    }else{
+      const n=active[0];
+      let value=detuning(partialPeaks(mag,n.midi,8),.12);
       const distance=Math.abs(dominant[t]-n.midi);
-      if(active.length===1&&distance<=4&&(distance>.5||!Number.isFinite(value)))value=dominant[t];
-      if(n.guide)value=n.guide.values[t-n.guide.start]??value;
-      n.curve.push(Number.isFinite(value)?Math.round(value*1000)/1000:null);
+      if(distance<=4&&(distance>.5||!Number.isFinite(value)))value=dominant[t]-n.midi;
+      n.curve.push(value);
+      observations.get(n).push(null);
     }
   }
+  refineChords(notes,observations);
   const cycles=pairs?fourier(512):null;
   for(const note of notes){
+    const start=Math.round(note.t*100);
+    note.curve=note.curve.map((offset,i)=>{
+      const value=note.guide?.values[start+i-note.guide.start]??(note.midi+offset);
+      return Number.isFinite(value)?Math.round(value*1000)/1000:null;
+    });
     measureMotion(note);
     if(note.guide){
       const local={midi:note.midi,curve:Array.from(note.guide.values)};
