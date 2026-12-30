@@ -75,7 +75,7 @@ uv run --no-project --python 3.12 --with numpy python -m fretline.player --guita
 
 The note CSV adds `end_s`. With `--pitch` each ringing string gets a row every 10 ms. Missing measurements leave Hz and cents blank. Remove `--comp` to try the corresponding solo. Use a WAV path in place of the GuitarSet arguments for your own audio.
 
-The network sees short and long spectra every 20 ms. It checks the fundamental and its overtones for 47 candidate pitches. Separate outputs estimate attacks, sustained notes and the six strings. The decoder assigns distinct strings to notes attacked within 20 ms of the first note in a group. If no playable shape exists, stronger attacks take priority. A new note on a string ends its previous note.
+The network sees short and long spectra every 20 ms. It checks the fundamental and its overtones for 47 candidate pitches. Separate outputs estimate attacks, sustained notes and the six strings. The decoder assigns distinct strings to notes attacked within 20 ms of the first note in a group. If no playable shape exists, stronger attacks take priority. The [hand search](docs/ringing-strings.md) favors free strings when a previous note is still ringing. Reusing a string ends its previous note.
 
 During a gradual rise, the pitch can leave its original semitone before the string stops ringing. Fretline follows a continuous dominant voice through these cases. In chords it [checks for shared overtones](docs/chord-pitch.md) and tracks each ringing string at its own tuning. Unisons, fast slides and wide bends in chords remain difficult. Pitch motion cannot establish the technique a guitarist used.
 
