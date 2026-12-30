@@ -4,6 +4,8 @@ Turn a guitar recording into timed tablature. The neural model follows overlappi
 
 ## Offline studio
 
+For a first listen, try the [five-study library](docs/library.md). Press **0** to borrow a vibrato from the next note and hear it on an actual guitar bend. **/** opens the other recordings and keeps your place in each one.
+
 Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
 For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows the pitch through a bend and release and estimates vibrato rate and depth. Leave it off when strings ring together.
@@ -22,7 +24,7 @@ To play into the studio, press **N**, then **Space** to request microphone or in
 
 For more accurate string choices, record the six open strings separately in one take. Start at low E, let each ring for a second, and mute it before the next. Press **I** to load that take, then **O** to transcribe a performance on the same guitar. A saved copy keeps six measurements and leaves out the calibration audio. Press **I** again to clear or replace the profile. Calibration affects future imports. See [how to measure a guitar](docs/calibration.md) for the CLI and evaluation.
 
-Transcription runs in a local worker. A 16-bit PCM WAV follows the Python resampling path. Other codecs, including MP3 and M4A, depend on the browser's audio decoder. A saved copy contains the model and audio, including the other part if you save a paired example. Opening your own recording replaces both example parts. Keep the copy private if the recording is private.
+Transcription runs in a local worker. A 16-bit PCM WAV follows the Python resampling path. Other codecs, including MP3 and M4A, depend on the browser's audio decoder. A saved copy contains the model and audio, including the other part if you save a paired example. Opening your own recording replaces the current piece in a single-piece studio. The library keeps both in memory. Keep the copy private if the recording is private.
 
 To build the studio, first fit the neural model as described below. The optional `wasmtime` package compiles a small WebAssembly routine when creating the file. The player also works in plain JavaScript. Opening the finished HTML requires neither Python nor a server.
 
