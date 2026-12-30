@@ -16,7 +16,39 @@ uv run --no-project --python 3.12 --with numpy python -m fretline take.wav --neu
 uv run --no-project --python 3.12 --with numpy python -m fretline.player take.wav --studio --profile runs/my-guitar.json --output runs/take.html
 ```
 
-The CLI profile applies to the audio used to build the file. Imports start without a profile so a bundled example guitar cannot affect your recordings. Use **I** to set the profile for imports.
+The CLI profile applies to the audio used to build the file. Imports start without an explicit calibration so a bundled example guitar cannot affect your recordings. Use **I** to set the profile for imports.
+
+## Estimate strings without a setup recording
+
+If you have several guitars on file, add their measurements to a copy of the model. For a new recording Fretline considers how well each set of strings explains the overtones across all the picks. **I** still takes priority. Clearing that calibration restores automatic estimates on the next import.
+
+Supply `--profile` once per guitar, with at least two profiles. Alternatively, `--techs` measures the P1 and P2 chromatic runs in the [electric training archives](electric-training.md). The following command uses those two plus the GuitarSet profile measured below. The output stores the coefficients and training player IDs. It contains no recordings. Choose an unused output path.
+
+```sh
+uv run --no-project --python 3.12 --with numpy --with scipy python -m fretline.profiles --model runs/temporal-electric.npz --techs data/techs --profile runs/guitarset.json --output runs/auto-electric.npz
+uv run --no-project --python 3.12 --with numpy --with scipy --with mido python -m fretline.electric_benchmark --model runs/auto-electric.npz
+uv run --no-project --python 3.12 --with numpy --with wasmtime python -m fretline.player take.wav --studio --neural-model runs/auto-electric.npz --output runs/take-auto.html
+```
+
+For each guitar the decoder tries seven multiples of the measured coefficients, from about 0.71 to 1.41. Each pick votes for a scale by the best fit on a playable string. When one guitar wins consistently, the decoder gives it more weight across the whole take. When several guitars fit equally well, each pick can use its own best matches. This can change the string of the first note when you include the rest of the phrase.
+
+On the same 12 P3 pieces, automatic estimates changed the string assignment without changing the number of matching pitches. A different string can also change a note's end time. The two signals capture the same performances and the reference comes from a MIDI pickup. We used these results while choosing how to combine the measurements.
+
+| Input | Mixed model tab F1 | With estimates | Additional tab matches | With estimates and end check |
+| --- | ---: | ---: | ---: | ---: |
+| Amp | 53.53% | 59.14% | 89 | 48.55% |
+| Direct | 51.12% | 59.48% | 134 | 46.88% |
+
+The automatic estimates helped on ten of twelve pieces for each signal. Piece 01 lost three matches on the amp and 22 on the direct input. On GuitarSet player 04 the mixed model reached 88.36% tab F1 for solos and 79.02% for rhythm. The examples include a profile measured on training recordings from that same dataset.
+
+For a check on other instruments, the [single-note benchmark](#other-guitars) below scores 72 fretted clips per source. Compare `--model runs/temporal-electric.npz` and `--model runs/auto-electric.npz` with the same split. The six open plucks are used only in the last column.
+
+| Source | Split | Mixed model | With estimates | With six open strings |
+| --- | --- | ---: | ---: | ---: |
+| eqm | train | 56 | 65 | 66 |
+| eqm2 | train | 47 | 61 | 68 |
+| ele | train | 29 | 25 | 35 |
+| ele_natural | validation | 24 | 36 | 49 |
 
 ## How it works
 

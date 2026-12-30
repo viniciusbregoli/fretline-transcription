@@ -77,6 +77,8 @@ The [temporal model](docs/temporal.md) uses a longer stretch of audio to decide 
 
 For electric guitar, the [training and pickup comparison](docs/electric-training.md) covers higher frets using recorded plucks from two guitars. The evaluation scores a separate guitarist through an amplifier and a direct connection.
 
+You can [bundle profiles from several guitars](docs/calibration.md#estimate-strings-without-a-setup-recording) so the studio estimates the string from overtones in a new recording. On the amp recordings this raised tab F1 from 53.53% to 59.14%. A profile you load with **I** takes priority.
+
 These are pooled microphone results on player 04, used for model selection. Adding an end check requires the release to fall within 50 ms or 20% of the reference duration, whichever is larger, using the same onset matches.
 
 | Part | Reference | Predicted | Note F1 | Tab F1 | Note F1 with end | Tab F1 with end |
