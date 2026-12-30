@@ -10,7 +10,7 @@ import numpy as np
 from fretline.fingering import Note
 from fretline.midi import performance, variable_length
 from fretline.motion import motion
-from fretline.player import compare, render
+from fretline.player import compare, dynamics, render
 from test_fretline import RATE, tone
 
 
@@ -30,6 +30,19 @@ class MotionTests(unittest.TestCase):
 
 
 class PlayerTests(unittest.TestCase):
+    def test_lead_velocity_and_level_windows_stop_at_the_next_pick(self):
+        t = np.arange(RATE) / RATE
+        samples = np.sin(2 * np.pi * 200 * t) * np.where(t < .4, .25, 1)
+        notes = [dict(t=0, end=.4, curve=[55] * 40, midi=55, string=3),
+                 dict(t=.4, end=1, curve=[55] * 60, midi=55, string=3)]
+        dynamics(samples, RATE, notes)
+        self.assertEqual(notes[0]["levels"], [250] * 40)
+        self.assertEqual(notes[1]["levels"], [1000] * 60)
+        self.assertEqual([n["velocity"] for n in notes], [56, 112])
+        midi = performance(dict(notes=notes, hop=.01))
+        self.assertIn(bytes([0x92, 55, 56]), midi)
+        self.assertIn(bytes([0x92, 55, 112]), midi)
+
     def test_two_strings_keep_separate_pitch_wheels_and_releases(self):
         notes = [{"t": 0, "end": 0.2, "string": 2, "midi": 62, "curve": [64] * 20},
                  {"t": 0, "end": 0.1, "string": 4, "midi": 55, "curve": [55] * 10}]

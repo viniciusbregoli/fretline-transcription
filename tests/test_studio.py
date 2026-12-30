@@ -395,6 +395,10 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(p.locator("#view").get_attribute("aria-pressed"), "true")
         self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.end,n.bend,n.vibrato,n.depth])"),
                          [[n.time, n.midi, n.string, n.end, n.bend, n.vibrato, n.depth] for n in expected])
+        reference = recording_data(samples, rate, expected, "vibrato")
+        self.assertEqual(p.evaluate("notes.map(n=>n.levels)"), [n["levels"] for n in reference["notes"]])
+        self.assertEqual(p.evaluate("notes.map(n=>n.velocity)"), [n["velocity"] for n in reference["notes"]])
+        self.assertTrue(p.evaluate("bytes=>song.midi===bytes", reference["midi"]))
         self.assertIn("Hz", p.locator("#markers").text_content())
         with p.expect_download() as tab:
             p.keyboard.press("t")

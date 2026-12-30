@@ -98,6 +98,20 @@ class PlayerBrowserTests(unittest.TestCase):
         self.assertAlmostEqual(result[0][2], 220, delta=2)
         self.assertAlmostEqual(result[1][2], 247, delta=2)
 
+    def test_lead_replay_matches_the_drop_in_volume_after_a_release(self):
+        ratios = self.page.evaluate("""()=>{
+          notes=[{t:0,end:1,midi:57,curve:Array(100).fill(57).fill(59,15,49),
+            levels:Array(100).fill(1000).fill(250,50)}];
+          independent=true;
+          return [false,true].map(expressive=>{
+            const {samples,rate}=synthesize(expressive,0);
+            const rms=noteLevels(samples,rate,0,samples.length,100);
+            return rms[68]/rms[30];
+          });
+        }""")
+        for ratio in ratios:
+            self.assertAlmostEqual(ratio, 0.25, delta=0.02)
+
     def test_sampled_tab_changes_sound_on_edits_and_preserves_the_take(self):
         # Two different waveforms for the same A on D and G make stale audio
         # or reversed string order audible to the test.
