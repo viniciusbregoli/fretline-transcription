@@ -396,7 +396,7 @@ function leadExpression(note,level,first,fft){
   }
 }
 
-function trackLead(samples,notes,pitch,tuning){
+function trackLead(samples,notes,pitch,tuning,model){
   const level=new Float64Array(pitch.length),fft=fourier(512);
   for(let t=0;t<pitch.length;t++){
     let sum=0;
@@ -424,6 +424,7 @@ function trackLead(samples,notes,pitch,tuning){
     assign(choices,tuning,100);
     result.forEach((n,i)=>n.string||=choices[i].string);
   }
+  checkLeadStrings(samples,result,tuning,model);
   for(const note of result)note.fret=note.midi-tuning[note.string-1];
   return result;
 }

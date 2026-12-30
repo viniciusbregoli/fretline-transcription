@@ -164,3 +164,67 @@ function automaticStrings(mono,events,templates,tuning){
     }
   }
 }
+
+function movingVotes(mono,note,window,sample,grids){
+  const v=note.curve,first=v.findIndex(p=>p!=null);
+  if(first<0||v.length-first<16)return null;
+  const start=Math.round(note.t*100)*160;
+  const length=Math.min(mono.length-start,v.length*160,32*160+Math.ceil(window.length*2**(4/12)));
+  if(length<16*160)return null;
+  const phase=new Float64Array(length),motion=new Float64Array(length);
+  for(let i=0;i<length;i++){
+    const j=Math.max(first,Math.floor(i/160));
+    motion[i]=v[j]-note.midi+((v[j+1]??v[j])-v[j])*Math.max(0,i/160-j);
+    phase[i]=(phase[i-1]??0)+2**(motion[i]/12);
+  }
+  const scores=grids.map(()=>new Float64Array(6));
+  let count=0;
+  for(let offset=0;offset<=32*160&&offset+12*160<=length;offset+=4*160){
+    let k=offset;
+    for(let j=0;j<window.length;j++){
+      const at=phase[offset]+j;
+      while(k+1<length&&phase[k+1]<at)k++;
+      if(k+1>=length){window[j]=0;continue}
+      const t=(at-phase[k])/(phase[k+1]-phase[k]);
+      window[j]=mono[start+k]+t*(mono[start+k+1]-mono[start+k]);
+    }
+    const tension=2**(-motion[offset+window.length/2]/6);
+    const pairs=sample(0,note.midi);
+    for(let g=0;g<grids.length;g++){
+      for(let s=0;s<6;s++)scores[g][s]+=agreement(pairs,tension*grids[g][s]);
+    }
+    count++;
+  }
+  return scores.map(row=>row.map(value=>value/count));
+}
+
+function checkLeadStrings(mono,notes,tuning,model){
+  if(!model?.profile&&!model?.stringProfiles)return;
+  const moving=notes.filter(n=>n.bend||(model.profile&&n.vibrato));
+  if(!moving.length)return;
+  let grids=[model.profile],weights=[1],stride=1;
+  if(!model.profile){
+    const events=notes.map(n=>({frame:Math.floor(Math.round(n.t*100)/2),midi:n.midi}));
+    const matched=matchProfiles(mono,events,model.stringProfiles,tuning);
+    grids=matched.grids;
+    stride=grids.length/model.stringProfiles.length;
+    weights=model.stringProfiles.map((_,i)=>
+      matched.weight.slice(i*stride,(i+1)*stride).reduce((a,b)=>a+b,0)/matched.total);
+  }
+  const window=new Float64Array(2048),sample=partialPairs(window);
+  for(const note of moving){
+    const scores=movingVotes(mono,note,window,sample,grids);
+    if(!scores)continue;
+    const votes=array(6,s=>weights.reduce((sum,w,j)=>{
+      let best=0;
+      for(let g=j*stride;g<(j+1)*stride;g++)best=Math.max(best,scores[g][s]);
+      return sum+w*best;
+    },0));
+    const current=note.string-1;
+    const legal=array(6,i=>i).filter(s=>note.midi>tuning[s]&&note.midi-tuning[s]<=22);
+    const cutoff=Math.max(...legal.map(s=>votes[s]))-.04;
+    const distance=s=>Math.abs(tuning[s]-tuning[current]);
+    const best=legal.filter(s=>votes[s]>=cutoff).sort((a,b)=>distance(a)-distance(b))[0];
+    if(best!=null&&votes[best]>votes[current]+.15)note.string=best+1;
+  }
+}

@@ -58,7 +58,7 @@ function transcribe(samples,rate,model,progress,lead=false,pairs=false){
   const scores=predict(features,model,f=>progress("Finding notes",.19+.6*f));
   const notes=decode(scores,model,duration,mono,pairs);
   progress(lead?"Following the lead guitar":"Following pitch on each string",.82);
-  const performance=notes.length||lead?track(mono,notes,lead,model.openStrings,pairs):[];
+  const performance=notes.length||lead?track(mono,notes,lead,model.openStrings,pairs,model):[];
   if(!performance.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
   if(lead)dynamics(samples,rate,performance);
   progress("Preparing playback",.98);
