@@ -32,6 +32,28 @@ The tracker follows the fundamental every 10 ms. It can bridge gaps of up to fiv
 
 For a bend candidate the pitch has to rise through intermediate pitches and stay near the top for at least six of ten frames. The oscillation test removes local drift, checks spectral concentration, then checks for agreement a cycle apart and reversal half a cycle apart. It repeats at slower time scales if needed. Depth comes from the original contour after removing a linear trend.
 
+### Vibrato on a short note
+
+When the longer test fails, the tracker at `a294498` checks for two peaks around a trough or two troughs around a peak. It requires a reversal on both sides. A trill can look similar because the pitch window blurs the step between frets. Each half-cycle must spend enough time moving, and the waveform must repeat at the measured pitch in each 10 ms block between peaks. The tracker estimates rate from the time between peaks and depth from their distance to the trough. It uses the [local waveform fit](fast-bends.md) to refine the pitch through the turns.
+
+On the 198 [IDMT guitar phrases](idmt.md), lead mode marked 82 of 126 labeled vibratos, up from 58 at `b758b08`. Both versions had six unmatched markers. The new matches included 11 on AR, seven on FS and six on LP. The tracker still misses some short notes where the recorded pitch has only one swing or drifts in one direction. These labels informed the test. They give no reference rate or depth.
+
+The following runs start from audio alone. Each seed generates 256 plucks at constant depth and 256 with growing depth, between 1.9 and 2.35 cycles long. Rates range from 4 to 8.2 Hz. A match requires the right attack within 50 ms and the right starting pitch. The controls include a single rise and fall, tremolo, a semitone trill and beating between two nearby tones.
+
+| Seed | Matches before / 512 | After / 512 | Markers on 1,024 controls | Mean rate error on steady matches | Mean depth error on steady matches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 446 | 2 | 505 | 0 | 0.032 Hz | 1.01 cents |
+| 392491 | 1 | 498 | 0 | 0.031 Hz | 1.01 cents |
+
+These deliberately short examples rarely meet the original duration requirement. They isolate the fallback test. The existing test still handles longer regular vibrato first.
+
+```sh
+uv run --no-project --python 3.12 --with numpy python -m fretline.quick_benchmark --vibrato --model runs/ensemble-electric.npz
+uv run --no-project --python 3.12 --with numpy python -m fretline.quick_benchmark --vibrato --model runs/ensemble-electric.npz --seed 392491
+```
+
+For the earlier result use the benchmark at `7bdcb61` with the lead tracker at `b758b08`. Divide the accumulated error by the number of matches in each condition.
+
 ## Controlled measurements
 
 ```sh
