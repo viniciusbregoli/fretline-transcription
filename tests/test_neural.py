@@ -5,7 +5,7 @@ import unittest
 
 import numpy as np
 
-from fretline.network import KERNELS, PARTIALS, load_model, predict
+from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, load_model, predict
 from fretline.neural_benchmark import score, targets, timed_annotations
 from fretline.polyphony import TimedNote, decode
 from fretline.spectrum import HOP, RATE, resample, spectrum
@@ -56,6 +56,21 @@ class SpectrumTests(unittest.TestCase):
 
 
 class NetworkTests(unittest.TestCase):
+    def test_temporal_context_reaches_nine_frames_across_a_batch_boundary(self):
+        layout = LAYOUTS["temporal"]
+        layers = []
+        channels = layout.partials.shape[1] + 1
+        for i, size in enumerate(layout.kernels):
+            kernel = np.zeros((size, size, channels, 8), dtype=np.float32)
+            kernel[0, size // 2, 0, 0] = 1
+            layers.append((kernel, np.zeros(8, dtype=np.float32)))
+            channels = 8
+        x = np.zeros((260, 648), dtype=np.float32)
+        x[[119, 247], layout.partials[22, 0]] = 3
+        logits = predict(x, Network(layers, "temporal"))
+        np.testing.assert_array_equal(np.flatnonzero(logits[:, 22, 0]), [128, 256])
+        self.assertEqual(logits[256, 22, 0], 1)
+
     def test_batch_boundaries_do_not_change_logits(self):
         features = np.random.default_rng(1).random((260, 648), dtype=np.float32)
         layers = example_layers()
@@ -75,6 +90,12 @@ class NetworkTests(unittest.TestCase):
             np.savez(path, **arrays)
             with self.assertRaisesRegex(ValueError, "dimensions"):
                 load_model(path)
+            np.savez(path, architecture="other")
+            with self.assertRaisesRegex(ValueError, "Unknown network"):
+                load_model(path)
+            np.savez(path, architecture="temporal")
+            with self.assertRaisesRegex(ValueError, "Missing network"):
+                load_model(path)
 
     @unittest.skipUnless(find_spec("torch"), "Requires PyTorch for export")
     def test_training_export_matches_framework(self):
@@ -90,6 +111,27 @@ class NetworkTests(unittest.TestCase):
             np.savez(path, **arrays)
             logits = predict(x.numpy(), load_model(path))
         np.testing.assert_allclose(logits, net(x[None])[0].detach().numpy(), atol=1e-5)
+
+    @unittest.skipUnless(find_spec("torch"), "Requires PyTorch for export")
+    def test_temporal_release_training_and_eight_output_export(self):
+        import torch
+        from fretline.training import GuitarNetwork, loss
+
+        torch.manual_seed(3)
+        net = GuitarNetwork("temporal")
+        x = torch.rand(138, 648)
+        y = targets(138, [TimedNote(0.1, 57, 4, 2.6)], releases=True)
+        scores = net(x[None])
+        loss(scores, torch.from_numpy(y[None])).backward()
+        self.assertGreater(float(net.output.weight.grad[8].abs().sum()), 0)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "temporal.npz"
+            np.savez(path, **net.export(x))
+            model = load_model(path)
+        self.assertEqual(model.architecture, "temporal")
+        self.assertEqual(model.layers[-1][1].shape, (8,))
+        expected = net(x[None])[0, ..., :8].detach().numpy()
+        np.testing.assert_allclose(predict(x.numpy(), model), expected, atol=1e-5)
 
 
 class PolyphonyTests(unittest.TestCase):
@@ -128,6 +170,9 @@ class PolyphonyTests(unittest.TestCase):
         np.testing.assert_allclose(y[:5, 17, 0], [0.65, 1, 0.65, 0.18, 0])
         np.testing.assert_allclose(y[:, 17, 5], y[:, 17, 1])
         self.assertEqual(y[:, :, 1].sum(), 4)
+        with_end = targets(12, notes, releases=True)
+        np.testing.assert_array_equal(with_end[..., :8], y)
+        np.testing.assert_allclose(with_end[2:9, 17, 8], [0, .25, .7, 1, .7, .25, 0])
 
     def test_release_scoring_uses_the_same_onset_pairs(self):
         truth = [TimedNote(0, 60, 3, 0.12), TimedNote(0.2, 64, 2, 1.2)]

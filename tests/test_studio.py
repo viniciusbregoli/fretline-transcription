@@ -11,7 +11,7 @@ import numpy as np
 from fretline.audio import read_audio
 from fretline.calibrate import calibrate
 from fretline.lead import transcribe as transcribe_lead
-from fretline.network import KERNELS, PARTIALS
+from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, transcribe
 from fretline.studio import package
@@ -94,6 +94,49 @@ class StudioTests(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
+
+    def test_temporal_worker_matches_numpy_with_and_without_simd(self):
+        layout = LAYOUTS["temporal"]
+        rng = np.random.default_rng(42)
+        layers = []
+        channels = layout.partials.shape[1] + 1
+        for i, size in enumerate(layout.kernels):
+            width = 8 if i == len(layout.kernels) - 1 else layout.width
+            shape = (size, size, channels, width)
+            kernel = rng.normal(0, 1 / np.sqrt(size * size * channels), shape).astype("f")
+            layers.append((kernel, rng.normal(0, .05, width).astype("f")))
+            channels = width
+        model = Network(layers, "temporal")
+        # Exercise the worker across the 128-frame boundary and both file ends.
+        features = (np.arange(139 * 648, dtype="f").reshape(139, 648) % 71) / 13
+        expected = predict(features, model)[[0, 93, 126, 127, 128, 129, 138]]
+        payload = package(model)
+        actual = self.page.evaluate("""async model=>{
+          const test=`
+            self.onmessage=({data:model})=>{
+              const x=Float32Array.from({length:139*648},(_,i)=>i%71/13);
+              const modes=[];
+              for(const fast of model.simd?[true,false]:[false]){
+                if(!fast)delete model.simd;
+                if(Boolean(accelerator(model))!==fast)throw new Error("Unexpected convolution backend");
+                const y=predict(x,model,()=>{});
+                modes.push([0,93,126,127,128,129,138].map(i=>Array.from(y.slice(i*47*8,(i+1)*47*8))));
+              }
+              self.postMessage(modes);
+            };`;
+          const url=URL.createObjectURL(new Blob([$("transcriber").textContent,test],{type:"text/javascript"}));
+          const worker=new Worker(url);
+          try{
+            return await new Promise((resolve,reject)=>{
+              worker.onmessage=e=>resolve(e.data);
+              worker.onerror=e=>reject(new Error(e.message));
+              worker.postMessage(model);
+            });
+          }finally{worker.terminate();URL.revokeObjectURL(url)}
+        }""", payload)
+        self.assertEqual(len(actual), 2 if "simd" in payload else 1)
+        for output in actual:
+            np.testing.assert_allclose(np.asarray(output).reshape(expected.shape), expected, atol=1e-5)
 
     def fake_microphone(self, mode="tone"):
         # Route a Web Audio oscillator into the recorder without requesting a device.
