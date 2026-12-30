@@ -21,6 +21,7 @@ from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, transcribe
 from fretline.studio import package
 from test_calibration import STRETCH, pluck, six_strings
+from test_curves import octave_vibrato
 from test_double_stops import bent_pair
 from test_fretline import RATE, tone, wav_bytes
 from test_fretline import pluck as moving_note
@@ -720,6 +721,25 @@ class StudioTests(unittest.TestCase):
             rows = list(csv.DictReader(output))
         self.assertEqual(int(rows[0]["string"]), expected[0].string)
         self.assertAlmostEqual(float(rows[len(rows) // 2]["hz"]), 440, delta=1)
+
+    def test_worker_and_python_agree_on_an_octave_with_vibrato(self):
+        p = self.page
+        p.evaluate("""()=>{
+          $("transcriber").textContent+=`
+            decode=()=>[{t:.1,midi:57,string:4,fret:7,end:1.1},
+                        {t:.1,midi:69,string:1,fret:5,end:1.1}];
+          `;
+        }""")
+        data = wav_bytes(octave_vibrato())
+        samples, rate = read_audio(io.BytesIO(data))
+        notes = [TimedNote(.1, 57, 4, 1.1), TimedNote(.1, 69, 1, 1.1)]
+        expected = recording_data(samples, rate, notes, "Octaves")["notes"]
+        p.keyboard.press("o")
+        p.locator("#localFile").set_input_files({"name": "octaves.wav", "mimeType": "audio/wav", "buffer": data})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        observed = p.evaluate("notes.map(n=>n.curve)")
+        np.testing.assert_allclose(observed, [n["curve"] for n in expected], atol=.001)
 
     def test_lead_worker_distinguishes_a_sustained_rise_from_a_change_of_fret(self):
         p = self.page
