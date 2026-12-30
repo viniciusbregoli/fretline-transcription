@@ -78,6 +78,7 @@ function importView(stage){
   $("cancelFile").firstChild.textContent=takeFile?"Back ":"Cancel ";
   $("fileName").hidden=false;
   $("micOpen").hidden=stage!=="choose";
+  $("leadChoice").hidden=calibrating||running||confirm;
   $("importTitle").textContent=calibrating?"Calibrate your guitar":
     studioModel.profile?"Open a recording with calibration":"Open a guitar recording";
   $("fileHint").hidden=running||confirm||calibrating;
@@ -91,9 +92,10 @@ function importView(stage){
   $("progress").value=0;
   $(running?"cancelFile":confirm?"saveFirst":"pick").focus();
 }
-function openRecording(file,calibration=false,record=false){
+function openRecording(file,calibration=false,record=false,lead=song.lead){
   if(importer.open||dialog.open)return;
   calibrating=calibration;
+  $("leadMode").checked=Boolean(lead);
   returnFocus=dialog.contains(document.activeElement)?focusBeforeDialog:document.activeElement;
   audio.pause();
   $("fileName").textContent="";
@@ -156,7 +158,7 @@ async function startImport(){
         $("status").textContent=notes.length+" notes detected. Press Space to listen.";
       }catch(error){fail(error.message)}
     };
-    worker.postMessage({samples,rate,model:studioModel,calibrate:calibrating},[samples.buffer]);
+    worker.postMessage({samples,rate,model:studioModel,calibrate:calibrating,lead:$("leadMode").checked},[samples.buffer]);
   }catch(error){fail(error.message)}
 }
 

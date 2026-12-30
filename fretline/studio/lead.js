@@ -1,0 +1,206 @@
+// Keep the time grid and motion tests in sync with fretline.lead.
+function leadAttacks(samples,notes,pitch,level){
+  const events=[];
+  for(let i=0;i<notes.length;){
+    const start=Math.round(notes[i].t*100);
+    let stop=i+1;
+    while(stop<notes.length&&Math.round(notes[stop].t*100)<start+4)stop++;
+    const voiced=pitch.slice(start+2,start+8).filter(Number.isFinite);
+    let chosen=notes[i],best=Infinity;
+    if(voiced.length&&stop>i+1){
+      for(let j=i;j<stop;j++){
+        const distance=quantile(voiced.map(m=>Math.abs(m-notes[j].midi)),.5);
+        if(distance<best){best=distance;chosen=notes[j]}
+      }
+    }
+    events.push({frame:Math.round(chosen.t*100),midi:chosen.midi,string:chosen.string});
+    i=stop;
+  }
+  const peak=level.reduce((a,b)=>Math.max(a,b),0);
+  const rises=new Float64Array(level.length);
+  for(let t=0;t<level.length;t++){
+    let before=0,after=0;
+    for(let k=0;k<6;k++){
+      before+=level[t-8+k]??0;
+      after+=level[t+k]??0;
+    }
+    if(after/6>=Math.max(1e-5,peak*.025))rises[t]=after-4*before;
+  }
+  const count=events.length;
+  let next=0;
+  for(let t=0;t<level.length;t++){
+    if(rises[t]<=0)continue;
+    while(next<count&&events[next].frame<=t-10)next++;
+    if(next<count&&events[next].frame<t+10)continue;
+    if(rises[t]<Math.max(...rises.subarray(Math.max(0,t-8),t+9)))continue;
+    const voiced=pitch.slice(t+1,t+10).filter(Number.isFinite);
+    if(voiced.length<7)continue;
+    const center=quantile(voiced,.5),midi=Math.round(center);
+    if(midi>=40&&midi<=86&&quantile(voiced.map(p=>Math.abs(p-center)),.8)<=.32)
+      events.push({frame:t,midi,string:0});
+  }
+  events.sort((a,b)=>a.frame-b.frame);
+  const kept=[];
+  for(const e of events){
+    const prev=kept.at(-1);
+    if(prev&&e.midi===prev.midi&&e.frame-prev.frame>=10){
+      const window=pitch.subarray(e.frame-10,e.frame+6);
+      if(Math.max(...window)-Math.min(...window)>=.25&&
+         window.every((p,i)=>!i||Math.abs(p-window[i-1])<.25)&&continuous(samples,e.frame,e.midi))continue;
+    }
+    kept.push(e);
+  }
+  return kept;
+}
+
+function leadTrace(pitch,level,event,tuning){
+  const {string}=event;
+  let midi=event.midi,first=-1;
+  const early=[];
+  for(let i=0;i<Math.min(10,pitch.length);i++){
+    if(Math.abs(pitch[i]-midi)<1.65){
+      if(first<0)first=i;
+      early.push(pitch[i]);
+    }
+  }
+  if(early.length<2)return null;
+  const initial=quantile(early.slice(0,4),.5),late=pitch.slice(6,12).filter(Number.isFinite);
+  if(string&&midi>tuning[string-1]&&midi-initial>.65&&midi-initial<1.45&&
+     late.length&&quantile(late,.5)>initial+.45)midi--;
+  let peak=Math.max(...level.subarray(0,10)),last=first;
+  const curve=Array(first).fill(null);
+  curve.push(pitch[first]);
+  for(let j=first+1;j<pitch.length;j++){
+    const gap=j-last;
+    if(gap>6)break;
+    let p=pitch[j];
+    if(!Number.isFinite(p)||level[j]<peak*.004)continue;
+    if(Math.abs(p-12-curve[last])<.27&&level[j]<peak*.6)p-=12;
+    if(Math.abs(p-midi)>4||Math.abs(p-curve[last])>.35+.105*gap)continue;
+    peak=Math.max(peak,level[j]);
+    for(let k=1;k<gap;k++)curve.push(curve[last]+(p-curve[last])*k/gap);
+    curve.push(p);
+    last=j;
+  }
+  if(last-first<(string?4:10))return null;
+  const smoothed=curve.map((m,i)=>m==null?null:.25*(curve[i-1]??m)+.5*m+.25*(curve[i+1]??m));
+  return {midi,curve:smoothed,first};
+}
+
+function leadCycle(window,stride,fft){
+  const n=window.length,slow=stride>1;
+  let sum=0,slope=0,variance=0;
+  for(let i=0;i<n;i++){
+    const t=i-(n-1)/2;
+    sum+=window[i];
+    slope+=window[i]*t;
+    variance+=t*t;
+  }
+  const centered=window.map((m,i)=>m-sum/n-slope/variance*(i-(n-1)/2));
+  const x=centered.map((p,i)=>{
+    let smooth=0;
+    for(let j=i-11;j<=i+11;j++)smooth+=centered[limit(j,0,n-1)]/23;
+    return p-smooth;
+  });
+  const taper=array(n,i=>.5-.5*Math.cos(2*Math.PI*i/(n-1)));
+  const spec=fft.magnitude(x.map((v,i)=>v*taper[i]));
+  let peak=11;
+  for(let i=12;i<spec.length;i++)if(spec[i]>spec[peak])peak=i;
+  const frequency=peak*100/512;
+  if(frequency<2.85||frequency>9||frequency*n<(slow?210:245))return null;
+  const amplitude=4*spec[peak]/(n-1);
+  const power=2*x.reduce((sum,v,i)=>sum+taper[i]*v*v,0)/(n-1);
+  const coherence=amplitude**2/Math.max(1e-9,2*power);
+  function correlation(lag){
+    let total=0,cross=0;
+    for(let j=lag;j<n;j++){
+      total+=x[j]**2+x[j-lag]**2;
+      cross+=x[j]*x[j-lag];
+    }
+    return 2*cross/Math.max(1e-9,total);
+  }
+  if(amplitude<(slow?3:4.5)||coherence<.6||
+     correlation(Math.round(100/frequency))<(slow?.55:.58)||
+     correlation(Math.round(50/frequency))>(slow?-.5:-.56))return null;
+  const l=spec[peak-1],c=spec[peak],r=spec[peak+1];
+  const cycles=(peak+.5*(r-l)/Math.max(1e-9,2*c-l-r))/512;
+  let real=0,imag=0;
+  for(let i=0;i<n;i++){
+    const angle=2*Math.PI*(i-(n-1)/2)*cycles;
+    real+=centered[i]*taper[i]*Math.cos(angle);
+    imag+=centered[i]*taper[i]*Math.sin(angle);
+  }
+  return {score:amplitude*coherence,hz:cycles*100/stride,depth:4*Math.hypot(real,imag)/(n-1)};
+}
+
+function leadExpression(note,level,first,fft){
+  const points=note.curve.slice(first).map(m=>100*(m-note.midi));
+  const peak=level.subarray(first,note.curve.length).reduce((a,b)=>Math.max(a,b),0);
+  const strong=points.map((_,i)=>level[first+i]>peak*.02);
+  const clear=points.filter((_,i)=>strong[i]);
+  const start=quantile(points.slice(0,4),.5);
+  note.bend=note.vibrato=note.depth=0;
+  if(points.length>=24&&clear.length>=16&&Math.abs(start)<60){
+    const rise=quantile(clear,.95)-start;
+    if(rise>=75&&rise<=375){
+      const rising=clear.filter(p=>p-start>.22*rise&&p-start<.82*rise).length;
+      const high=points.map((p,i)=>strong[i]&&p-start>.7*rise);
+      if(rising>=3&&high.some((_,i)=>high.slice(i,i+10).filter(Boolean).length>=6))note.bend=Math.round(rise);
+    }
+  }
+  for(const stride of [1,3,4]){
+    const count=Math.floor((points.length-3)/stride),size=Math.min(stride===1?88:65,count);
+    if(size<36)continue;
+    const averaged=array(count,i=>{
+      let total=0;
+      for(let k=0;k<stride;k++)total+=points[2+stride*i+k];
+      return total/stride;
+    });
+    let best=null,accepted=0;
+    for(let i=0;;i=Math.min(count-size,i+20)){
+      const audible=strong.slice(2+i*stride,2+(i+size)*stride).filter(Boolean).length;
+      if(audible>=size*stride*.52){
+        const result=leadCycle(averaged.slice(i,i+size),stride,fft);
+        if(result){
+          accepted++;
+          if(!best||result.score>best.score)best=result;
+        }
+      }
+      if(i===count-size)break;
+    }
+    if(best&&(stride>1||accepted>=2||best.depth>=8)){
+      note.vibrato=Math.round(best.hz*10)/10;
+      note.depth=Math.round(best.depth);
+      break;
+    }
+  }
+}
+
+function trackLead(samples,notes,pitch,tuning){
+  const level=new Float64Array(pitch.length),fft=fourier(512);
+  for(let t=0;t<pitch.length;t++){
+    let sum=0;
+    for(let i=t*160;i<Math.min(samples.length,t*160+160);i++)sum+=samples[i]**2;
+    level[t]=Math.sqrt(sum/160);
+  }
+  const events=leadAttacks(samples,notes,pitch,level),result=[];
+  for(let i=0;i<events.length;i++){
+    const {frame,string}=events[i],stop=events[i+1]?.frame??pitch.length;
+    const energy=level.subarray(frame,stop);
+    const measured=leadTrace(pitch.subarray(frame,stop),energy,events[i],tuning);
+    if(!measured)continue;
+    const {curve,midi,first}=measured,end=Math.min(samples.length/sampleRate,(frame+curve.length)/100);
+    const note={t:frame/100,midi,string,curve,end};
+    leadExpression(note,energy,first,fft);
+    note.curve=curve.map(m=>m==null?null:Math.round(m*1000)/1000);
+    result.push(note);
+  }
+  if(result.some(n=>!n.string)){
+    const choices=result.map(n=>({frame:Math.round(n.t*100),midi:n.midi,strength:1,
+      strings:array(6,s=>Number(n.string===s+1))}));
+    assign(choices,tuning,100);
+    result.forEach((n,i)=>n.string||=choices[i].string);
+  }
+  for(const note of result)note.fret=note.midi-tuning[note.string-1];
+  return result;
+}

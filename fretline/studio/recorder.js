@@ -94,6 +94,7 @@ function recordView(stage){
   for(const id of ["fileHint","pick","fileName","clearGuitar","micOpen","progress","unsaved","saveFirst","replace"])$(id).hidden=true;
   $("cancelFile").firstChild.textContent="Cancel ";
   $("calibrationHint").hidden=true;
+  $("leadChoice").hidden=calibrating||stage==="waiting"||stage==="recording";
   $("fileStage").textContent=$("fileError").textContent="";
   $("micLabel").textContent={ready:"Ready",waiting:"Waiting for input",recording:"Recording",review:"Playback"}[stage];
   const review=stage==="review";
@@ -224,6 +225,12 @@ $("micSave").onclick=()=>{
 };
 importer.addEventListener("keydown",event=>{
   if(event.metaKey||event.ctrlKey||event.altKey||event.target===$("micPreview"))return;
+  if(event.key.toLowerCase()==="g"&&!$("leadChoice").hidden){
+    event.preventDefault();
+    if(!event.repeat)$("leadMode").click();
+    return;
+  }
+  if(event.target===$("leadMode")&&event.key===" ")return;
   const button=({" ":capture?"micStop":"micStart",w:"micSave",n:takeFile?"micRetry":"micOpen",t:"micUse"})[event.key.toLowerCase()];
   if(!button||!$(button).offsetWidth)return;
   event.preventDefault();

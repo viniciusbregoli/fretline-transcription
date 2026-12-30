@@ -37,6 +37,10 @@ kbd{border:1px solid #454d49;padding:2px 5px;border-radius:4px;color:#bac2bc;fon
 #import #fileError,#import #unsaved{color:var(--gold)}
 #import progress{width:100%;accent-color:var(--mint);display:block}
 #import .group{justify-content:flex-end;flex-wrap:wrap}
+#leadChoice{display:flex;align-items:center;gap:10px;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#leadChoice span{flex:1}
+#leadChoice small{display:block;font-size:12px;line-height:1.4;color:var(--low);margin-top:3px}
+#leadMode{accent-color:var(--mint);width:17px;height:17px;margin:0;flex-shrink:0}
 #recorder{margin:14px 0}
 #recorder .monitor{padding:15px;border:1px solid var(--line);border-radius:9px;background:#101512}
 #micState{color:var(--low);display:flex;gap:7px;align-items:center}
@@ -237,6 +241,11 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 </div>
 </section>
 <p id="fileHint">Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.</p>
+<label id="leadChoice" hidden>
+<input type="checkbox" id="leadMode">
+<span>Lead guitar<small>Follow bends and vibrato on one note at a time. Leave off for chords or ringing strings.</small></span>
+<kbd>G</kbd>
+</label>
 <p id="calibrationHint" hidden>Play each open string separately, from low E to high E. Let each ring for a second, then mute it before the next. Choose that recording here. Only the six measurements are kept for future imports.</p>
 <input type="file" id="localFile" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm" hidden>
 <p id="fileName"></p>
@@ -475,7 +484,9 @@ function neck(i,t){
   }
 }
 function tag(n){
-  return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?"Vibrato? "+n.vibrato+" Hz":""].filter(Boolean).join(" · ");
+  const motion=n.vibrato<3?"Slow motion? ":"Vibrato? ";
+  const depth=n.depth?" ±"+n.depth+"¢":"";
+  return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?motion+n.vibrato+" Hz"+depth:""].filter(Boolean).join(" · ");
 }
 function draw(){
   const t=audio.currentTime,i=current(t),n=notes[i],m=pitchAt(i,Math.round(t/hop));
@@ -562,8 +573,10 @@ function download(file,url){
   link.href=url;link.download=song.title+"."+file;link.click();
 }
 function tabCSV(){
-  const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",...(independent?[n.end]:[])].join(","));
-  const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"");
+  const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",
+    ...(independent?[n.end]:[]),...(song.lead?[n.depth||""]:[])].join(","));
+  const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"")+
+    (song.lead?",possible_vibrato_depth_cents":"");
   saveRows("csv",[header,...rows]);
 }
 function saveRows(name,rows){
@@ -613,7 +626,8 @@ const canImport=$("weights").textContent.length>0;
 function configureRecording(){
   document.title=song.title+" | Fretline";
   $("title").textContent=song.title;
-  $("detail").textContent=notes.length+" notes · "+(song.source||"6 strings");
+  $("detail").textContent=notes.length+(notes.length===1?" note · ":" notes · ")+(song.source||"6 strings")+
+    (song.lead?" · Lead guitar":"");
   $("duration").textContent=clock(duration);
   $("status").textContent="";
   loudest=Math.max(...song.peaks)||1;
@@ -631,6 +645,7 @@ function configureRecording(){
   $("instrument").hidden=!canImport;
   if(canImport){
     commands.push(["O","Open a local guitar recording",()=>openRecording(),"open"],
+      ["G","Open a lead guitar recording",()=>openRecording(null,false,false,true)],
       ["N","Record a new take with a live tuner",()=>openRecording(null,false,true),"record"],
       ["I","Calibrate guitar strings for new imports",()=>openRecording(null,true),"instrument"]);
   }

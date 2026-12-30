@@ -35,7 +35,7 @@ function envelope(samples){
   });
 }
 
-function transcribe(samples,rate,model,progress){
+function transcribe(samples,rate,model,progress,lead=false){
   progress("Reading audio",.02);
   const duration=samples.length/rate;
   if(!Number.isFinite(duration)||duration<.1)throw new Error("Choose a longer recording.");
@@ -44,11 +44,11 @@ function transcribe(samples,rate,model,progress){
   const features=spectrum(mono,model);
   const scores=predict(features,model,f=>progress("Finding notes",.19+.6*f));
   const notes=decode(scores,model,duration,mono);
-  if(!notes.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
-  progress("Following pitch on each string",.82);
-  const performance=track(mono,notes);
+  progress(lead?"Following the lead guitar":"Following pitch on each string",.82);
+  const performance=notes.length||lead?track(mono,notes,lead,model.openStrings):[];
+  if(!performance.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
   progress("Preparing playback",.98);
-  return {duration,hop:.01,pitch:[],peaks:envelope(samples),notes:performance};
+  return {duration,hop:.01,pitch:[],peaks:envelope(samples),notes:performance,lead};
 }
 
 self.onmessage=({data})=>{
@@ -58,7 +58,7 @@ self.onmessage=({data})=>{
       self.postMessage({profile});
       return;
     }
-    const result=transcribe(data.samples,data.rate,data.model,(label,value)=>self.postMessage({label,value}));
+    const result=transcribe(data.samples,data.rate,data.model,(label,value)=>self.postMessage({label,value}),data.lead);
     self.postMessage({result});
   }catch(error){
     self.postMessage({error:error.message});

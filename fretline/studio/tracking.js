@@ -179,8 +179,9 @@ function measureMotion(note){
   segment(points);
 }
 
-function track(samples,events){
+function track(samples,events,lead=false,tuning=null){
   const dominant=melody(samples,events),notes=followBends(samples,events,dominant);
+  if(lead)return trackLead(samples,notes,dominant,tuning);
   const window=new Float32Array(1280),fft=fourier(4096),taper=hann(1280);
   let next=0,active=[];
   for(let t=0;t<dominant.length;t++){
