@@ -51,6 +51,16 @@ canvas{width:100%;display:block}
 #technique{color:var(--gold)}
 #neckbar{margin-top:16px}
 #position{color:var(--ink);letter-spacing:0}
+#editbar{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#editbar button{padding:5px 9px;min-height:30px;font-size:12px}
+button:disabled{opacity:.38;cursor:default}
+#positions{margin:10px 0;border-top:1px solid var(--line);padding-top:10px}
+#positions h2{margin:0;font-size:14px}
+#positions .group{flex-wrap:wrap;gap:6px;margin-top:8px}
+#positions button{font:12px var(--mono);padding:7px 10px;min-height:36px}
+#positions button.reference{border-color:var(--gold)}
+#neck.editing{cursor:pointer}
+#changes{color:var(--mint);font-size:12px}
 footer{border-top:1px solid var(--line);padding-top:14px;color:var(--low);font-size:12px}
 #compare[hidden]{display:none}
 #compare{border-top:1px solid var(--line);padding:10px 0 14px;color:var(--low);font-size:12px}
@@ -64,6 +74,12 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 #close{width:auto}
 #search{background:#0d110e;border:1px solid var(--line);border-radius:6px;display:block;padding:12px;width:100%;margin:12px 0}
 #status{color:var(--gold)}
+@media(min-width:760px) and (max-height:900px){
+ main{padding:14px 24px}.track{margin:8px 0}h1{font-size:30px;margin:4px 0}
+ #wave{height:40px}#transport{padding:7px 0 10px}.caption{padding:7px 12px}
+ #roll{height:230px}#neck{height:152px}#neckbar{margin-top:10px}
+ #compare{padding:7px 0}#markers{margin-bottom:8px}footer{padding-top:8px}
+}
 @media(max-width:640px){
  .track{margin:16px 0 8px}.track .segment{width:100%}.segment button{flex:1}
  .brand{gap:4px;font-size:17px}.brand svg{width:24px}#shortcuts,#download{padding:4px 6px;font-size:11px}#wave{height:46px}#roll{height:260px}#neck{height:158px}
@@ -112,7 +128,20 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 </div>
 <canvas id="roll" tabindex="0" role="slider" aria-label="Seek through tab" aria-valuemin="0"></canvas>
 </div>
-<div class="row" id="neckbar"><span class="small">Fretboard <span id="position"></span></span><span id="technique" class="readout"></span></div>
+<div class="row" id="neckbar">
+<span class="small">Fretboard <span id="position"></span></span><span id="technique" class="readout"></span>
+<div id="editbar">
+<span id="changes" role="status"></span>
+<button id="edit" aria-pressed="false" aria-controls="positions">Edit string <kbd>E</kbd></button>
+<button id="undo" title="Undo (Cmd+Z)" disabled>Undo</button>
+<button id="redo" title="Redo (Cmd+Shift+Z)" disabled>Redo</button>
+<button id="save" title="Save this player with your changes (Cmd+S)">Save copy</button>
+</div>
+</div>
+<section id="positions" hidden>
+<div class="row"><h2 id="choose"></h2><span class="small">1 to 6 · J/K notes · Esc done</span></div>
+<div class="group" id="strings" role="group" aria-labelledby="choose"></div>
+</section>
 <canvas id="neck" aria-label="Standard tuning fretboard"></canvas>
 <div class="row" id="compare" hidden>
 <span id="difference"></span><button id="jump">Next difference <kbd>D</kbd></button>
@@ -126,9 +155,14 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 <div id="actions"></div>
 </dialog>
 </main>
+<script id="recording">
+const song=__RECORDING__;
+</script>
 <script>
 "use strict";
-const song=__RECORDING__;
+// Capture the original controls before adding markers or binding this recording.
+const shell=document.documentElement.cloneNode(true);
+shell.querySelector("#recording").textContent="";
 const {notes,pitch,hop,duration}=song;
 const $=id=>document.getElementById(id);
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
@@ -159,6 +193,7 @@ $("duration").textContent=clock(duration);
 const audio=new Audio(song.audio);
 let mode="original", speed=1, a=0, b=duration, looping=false, animation, origin=0, scale=1;
 const sources={original:song.audio};
+__FINGERING_EDITOR__
 
 // Synthesize both takes from the same pluck envelope so only intonation changes.
 function synthesize(expressive){
@@ -295,6 +330,7 @@ function roll(t,active){
   ctx.restore();
 }
 function neck(i,delta){
+  positionsOnNeck.length=0;
   const {ctx,w,h,line,label,dot}=canvas("neck"),n=notes[i];
   const gap=(h-58)/5,top=24, start=38;
   const count=w<540?11:22;
@@ -322,11 +358,20 @@ function neck(i,delta){
   });
   if(!n)return;
   const actual=song.reference?.[i];
-  if(actual&&actual.string!==n.string&&actual.fret>=base&&actual.fret<=base+count){
+  if(editing){
+    for(const {string,fret} of alternatives(n.midi)){
+      if(fret!==0&&(fret<=base||fret>base+count))continue;
+      const u=pos(fret),v=top+(string-1)*gap;
+      positionsOnNeck.push({u,v,string});
+      if(string===n.string)continue;
+      const color=actual?.string===string?gold:mint;
+      dot(u,v,10,color);dot(u,v,8.5,"#151917");label(fret,u,v,color,11,600);
+    }
+  }else if(actual&&actual.string!==n.string&&actual.fret>=base&&actual.fret<=base+count){
     const q=pos(actual.fret),v=top+(actual.string-1)*gap;
     dot(q,v,11,gold);dot(q,v,9,"#1b211f");label(actual.fret,q,v,gold,11,600);
   }
-  for(let k=Math.max(i-3,0);k<=i;k++){
+  for(let k=editing?i:Math.max(i-3,0);k<=i;k++){
     const p=notes[k],u=pos(p.fret),v=top+(p.string-1)*gap+(k===i?movement:0);
     if(p.fret<=base&&p.fret!==0)continue;
     if(k<i){dot(u,v,6,"#9ef3c435");continue}
@@ -345,6 +390,7 @@ function draw(){
   $("delta").textContent=delta==null?"":(delta>=0?"+":"")+delta+"¢";
   $("position").textContent=n?" / String "+n.string+" · Fret "+n.fret:"";
   $("technique").textContent=n?tag(n):"";
+  if(editing)showPositions(i);
   if(song.reference){
     const ref=song.reference[i];
     $("difference").textContent=!n?"Waiting for first note":!ref?"No matching pitch within 50 ms":
@@ -369,6 +415,7 @@ function seek(t){
   draw();
 }
 function play(){
+  if(editing)setEditing(false);
   if(looping&&(audio.currentTime<a||audio.currentTime>=b))seek(a);
   if(audio.ended)seek(looping?a:0);
   $("status").textContent="";
@@ -416,6 +463,10 @@ function tabCSV(){
   download("csv","data:text/csv;charset=utf-8,"+encodeURIComponent([header,...rows].join("\n")));
 }
 const commands=[
+  ["E","Edit string",()=>setEditing(!editing),"edit"],
+  ["Cmd+Z","Undo position change",()=>moveHistory(false),"undo"],
+  ["Cmd+Shift+Z","Redo position change",()=>moveHistory(true),"redo"],
+  ["Cmd+S","Save a playable copy",saveCopy,"save"],
   ["M","Export expressive MIDI",()=>download("mid","data:audio/midi;base64,"+song.midi),"download"],
   ["T","Export tab CSV",tabCSV],
   ["Space","Play or pause",()=>audio.paused?play():audio.pause(),"play"],
@@ -429,13 +480,16 @@ const commands=[
   ["ArrowLeft","Back one second",()=>seek(audio.currentTime-1)],
   ["ArrowRight","Forward one second",()=>seek(audio.currentTime+1)],
   ["Home","Go to beginning",()=>seek(0)],["End","Go to end",()=>seek(duration)],
-  ["Esc","Stop and clear loop",()=>{audio.pause();a=0;b=duration;setLoop(false)}]
+  ["Esc","Exit editing or clear loop",()=>{
+    if(editing){setEditing(false);return}
+    audio.pause();a=0;b=duration;setLoop(false);
+  }]
 ];
 if(song.reference){
-  const different=notes.filter((n,i)=>song.reference[i]?.string!==n.string);
   $("compare").hidden=false;
-  $("jump").hidden=!different.length;
-  if(different.length)commands.push(["D","Next difference",()=>{
+  commands.push(["D","Next difference",()=>{
+    const different=notes.filter((n,i)=>song.reference[i]?.string!==n.string);
+    if(!different.length)return;
     const note=different.find(n=>n.t>audio.currentTime+.002)??different[0];
     setLoop(false);seek(note.t);
   },"jump"]);
@@ -478,10 +532,19 @@ document.addEventListener("keydown",e=>{
     return;
   }
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;
+  if((e.metaKey||e.ctrlKey)&&!e.altKey&&["s","z"].includes(e.key.toLowerCase())){
+    e.preventDefault();
+    if(e.key.toLowerCase()==="s")saveCopy();
+    else moveHistory(e.shiftKey);
+    return;
+  }
   if(((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k")||e.key==="?"){
     e.preventDefault();$("shortcuts").click();return;
   }
   if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(editing&&/^[1-6]$/.test(e.key)){
+    e.preventDefault();chooseString(Number(e.key));return;
+  }
   const key=e.key===" "?"Space":e.key==="Escape"?"Esc":e.key;
   const cmd=commands.find(c=>c[0]&&c[0].toLowerCase()===key.toLowerCase());
   if(cmd){e.preventDefault();cmd[2]()}
@@ -499,6 +562,7 @@ for(const id of ["wave","roll"]){
   el.onpointermove=e=>{if(el.hasPointerCapture(e.pointerId))scrub(e)};
 }
 window.addEventListener("resize",draw);
+updateEdits();
 draw();
 </script>
 </body>

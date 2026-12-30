@@ -63,6 +63,7 @@ def render(samples, rate, notes, title, reference=None, source=None):
     if reference is not None:
         data.update(reference=compare(notes, reference), source=source)
     template = Path(__file__).with_name("player.html").read_text()
+    template = template.replace("__FINGERING_EDITOR__", Path(__file__).with_name("editor.js").read_text())
     return template.replace("__RECORDING__", json.dumps(data, allow_nan=False).replace("<", "\\u003c"))
 
 
