@@ -1,9 +1,10 @@
-"""Follow one guitar voice through bends, releases and low-amplitude vibrato."""
+"""Follow one guitar voice through bends, releases, slides and vibrato."""
 
 from dataclasses import dataclass, replace
 
 import numpy as np
 
+from . import slides
 from .audio import continues_note
 from .bend_strings import check_strings
 from .curves import HOP
@@ -20,6 +21,7 @@ class LeadNote(TimedNote):
     bend: int
     vibrato: float
     depth: int
+    slide: int = 0
 
 
 def attacks(notes, pitch, level):
@@ -482,9 +484,25 @@ def track(samples, notes, pitch, *, profile=None, examples=None):
                     and continues_note(samples, RATE, start * HOP, midi)):
                 continue
         events.append((start, midi, string))
+    events, changes = slides.join(samples, pitch, level, events)
     result = []
     for i, (start, midi, string) in enumerate(events):
         stop = events[i + 1][0] if i + 1 < len(events) else len(pitch)
+        if start in changes:
+            move = changes[start]
+            target = midi + move.frets
+            tail = trace(pitch[move.land:stop], level[move.land:stop], target, string)
+            # Keep the arrival even if its volume drops too quickly to track a tail.
+            held = tail[1] if tail else pitch[move.land:move.land + 6]
+            before = pitch[start:move.land].astype(float)
+            onset = before[:move.leave - start]
+            onset[abs(onset - midi) > .6] = np.nan
+            contour = np.r_[before, held]
+            values = tuple(round(float(m), 3) if np.isfinite(m) else None for m in contour)
+            end = min(len(samples) / RATE, (start + len(values)) / 100)
+            _, rate, depth = expression(held, target, level[move.land:move.land + len(held)])
+            result.append(LeadNote(start / 100, midi, string, end, values, 0, rate, depth, move.frets))
+            continue
         measured = trace(pitch[start:stop], level[start:stop], midi, string)
         if measured is None:
             continue

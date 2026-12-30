@@ -49,7 +49,8 @@ def check_strings(samples, notes, profile, examples):
     """Keep the hand search unless the moving string gives stronger evidence."""
     if profile is None and examples is None:
         return notes
-    moving = [i for i, n in enumerate(notes) if n.bend or (profile is not None and n.vibrato)]
+    # Sliding changes the sounding length. The tension adjustment here assumes a fixed fret.
+    moving = [i for i, n in enumerate(notes) if not n.slide and (n.bend or (profile is not None and n.vibrato))]
     if not moving:
         return notes
     if profile is not None:

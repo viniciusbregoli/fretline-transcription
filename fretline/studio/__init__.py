@@ -47,7 +47,7 @@ def embed(template, model, *, library=None):
     if model is not None:
         worker = "\n".join((ROOT / name).read_text() for name in
                            ("inference.js", "calibration.js", "decode.js", "tracking.js", "lead.js",
-                            "bend_path.js", "double_stops.js", "../levels.js", "engine.js"))
+                            "slides.js", "bend_path.js", "double_stops.js", "../levels.js", "engine.js"))
         weights = json.dumps(package(model), separators=(",", ":"), allow_nan=False)
         controls = "\n".join((ROOT / name).read_text() for name in ("import.js", "recorder.js", "practice.js"))
         practice = (ROOT / "practice.html").read_text()
