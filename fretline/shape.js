@@ -103,7 +103,7 @@ function openShape(requested,reply){
   if(at<0)at=indices.findIndex(i=>end(i)>audio.currentTime);
   if(at<0)at=indices.length-1;
   stopAudition();audio.pause();
-  shaping={indices,at,focus,reply,media:new Audio(),after:true};
+  shaping={indices,at,focus,reply,media:new Audio(),after:true,take:takeSound};
   shape.showModal();
   chooseShape(0);
   $("shapeBefore").focus();
@@ -123,6 +123,7 @@ function stopShape(){
 
 function closeShape(){
   const {focus,reply}=shaping;
+  takeRequest++;
   stopShape();
   shaping=null;
   shape.close();
@@ -142,10 +143,16 @@ function chooseShape(step){
   $("shapeNext").disabled=Boolean(s.reply)||at===s.indices.length-1;
   $("shapeTitle").textContent=nameOf(n.midi)+" · String "+n.string+" · Fret "+n.fret;
   $("shapeDuration").textContent=(n.end-n.t).toFixed(2)+" s";
-  $("shapeSound").textContent=useSamples?"Sampled guitar":"Synth";
+  shapeSound();
   $("shapeLoop").setAttribute("aria-pressed",s.media.loop);
   $("shapePaste").disabled=!copiedPitch;
   shapeSource(s.reply||n,s.reply?"Your take":"This note");
+}
+
+function shapeSound(){
+  $("shapeTake").hidden=!song.lead;
+  $("shapeTake").setAttribute("aria-pressed",shaping.take);
+  $("shapeSound").textContent=shaping.take?"Original tone":useSamples?"Sampled guitar":"Synth";
 }
 
 function shapeSource(note,name){
@@ -247,7 +254,8 @@ function playShape(after,time=0){
   if(pause)return;
   s.after=after;
   const preview=after?s.draft.curve:null;
-  s.url=URL.createObjectURL(playbackWave(synthesize(true,s.index,null,preview)));
+  const data=s.take?retunedTake(takeAudio,true,s.index,preview):synthesize(true,s.index,null,preview);
+  s.url=URL.createObjectURL(playbackWave(data,!s.take));
   media.src=s.url;
   media.currentTime=time;
   $(after?"shapeAfter":"shapeBefore").setAttribute("aria-pressed","true");
@@ -306,6 +314,7 @@ function shapeActions(){
     ["Enter","Apply pitch to this note",applyPitch,"shapeApply"],
     ["Esc","Close without applying",closeShape,"shapeClose"]
   ];
+  if(song.lead)actions.push(["Z","Preview using the recorded guitar",()=>toggleTakeSound(s),"shapeTake"]);
   if(!s.reply)actions.push(["J","Previous note",()=>chooseShape(-1),"shapePrevious"],
     ["K","Next note",()=>chooseShape(1),"shapeNext"]);
   if(s.cycle)actions.push(["A","Layer the vibrato at its original rate",()=>shapeControls(!s.layer),"shapeLayer"]);

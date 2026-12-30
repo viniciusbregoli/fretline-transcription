@@ -81,8 +81,12 @@ function synthesize(expressive,only=null,string=null,preview=null){
 
 function soundLabels(){
   $("electric").firstElementChild.textContent=useSamples?"Electric":"Synth";
-  $("electric").setAttribute("aria-pressed",useSamples);
-  $("saveWave").firstElementChild.textContent=soloString?"String "+soloString+" WAV":
+  $("electric").setAttribute("aria-pressed",useSamples&&!takeSound);
+  $("takeSound").setAttribute("aria-pressed",takeSound);
+  $("tab").textContent=takeSound?"Straight take":"Tab";
+  $("curve").textContent=takeSound?"Edited take":"Tab + pitch";
+  $("saveWave").firstElementChild.textContent=takeSound?(mode==="tab"?"Straight WAV":"Edited WAV"):
+    soloString?"String "+soloString+" WAV":
     mode==="tab"?"Tab WAV":"Tab + pitch WAV";
   $("pluck").disabled=!useSamples;
 }
@@ -99,7 +103,9 @@ function clearRenderedTab(){
 }
 
 function switchSound(){
-  useSamples=!useSamples;
+  takeRequest++;
+  if(takeSound)takeSound=false;
+  else useSamples=!useSamples;
   soundLabels();
   clearRenderedTab();
 }
@@ -128,21 +134,25 @@ function audition(){
 window.addEventListener("pagehide",stopAudition);
 
 function renderWave(){
-  const credit=[song.credit||song.source,useSamples||song.credit?bank.credit:""].filter(Boolean).join(" · ");
-  const url=URL.createObjectURL(playbackWave(synthesize(mode!=="tab",null,soloString),true,credit));
-  download(soloString?"string-"+soloString+".wav":mode==="tab"?"tab.wav":"expressive.wav",url);
+  const credit=[song.credit||song.source,(useSamples&&!takeSound)||song.credit?bank?.credit:""].filter(Boolean).join(" · ");
+  const data=takeSound?retunedTake(takeAudio,mode!=="tab"):synthesize(mode!=="tab",null,soloString);
+  const url=URL.createObjectURL(playbackWave(data,!takeSound,credit));
+  const file=takeSound?(mode==="tab"?"straight.wav":"edited.wav"):
+    soloString?"string-"+soloString+".wav":mode==="tab"?"tab.wav":"expressive.wav";
+  download(file,url);
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
-function playbackWave({samples,rate},normalize=true,credit=""){
+function playbackWave({samples,right,rate},normalize=true,credit=""){
   const note=credit?new TextEncoder().encode(credit):null;
-  const length=2*samples.length,extra=note?20+2*Math.ceil((note.length+1)/2):0;
+  const channels=right?[samples,right]:[samples],stride=2*channels.length;
+  const length=stride*samples.length,extra=note?20+2*Math.ceil((note.length+1)/2):0;
   const buffer=new ArrayBuffer(44+length+extra),view=new DataView(buffer);
   function text(at,s){for(let i=0;i<s.length;i++)view.setUint8(at+i,s.charCodeAt(i))}
   function u32(at,n){view.setUint32(at,n,true)}
   function u16(at,n){view.setUint16(at,n,true)}
-  text(0,"RIFF");u32(4,buffer.byteLength-8);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,1);
-  u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);text(36,"data");u32(40,length);
+  text(0,"RIFF");u32(4,buffer.byteLength-8);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,channels.length);
+  u32(24,rate);u32(28,stride*rate);u16(32,stride);u16(34,16);text(36,"data");u32(40,length);
   if(note){
     // Keep sample credits with the rendered audio even outside the player.
     const offset=44+length;
@@ -152,17 +162,25 @@ function playbackWave({samples,rate},normalize=true,credit=""){
   let gain=32768;
   if(normalize){
     let peak=1e-5;
-    for(const sample of samples)peak=Math.max(peak,Math.abs(sample));
+    for(const channel of channels)for(const sample of channel)peak=Math.max(peak,Math.abs(sample));
     gain=28000/peak;
   }
-  for(let k=0;k<samples.length;k++)view.setInt16(44+2*k,clamp(samples[k]*gain,-32768,32767),true);
+  for(const [i,channel]of channels.entries()){
+    for(let k=0;k<channel.length;k++)view.setInt16(44+2*i+stride*k,clamp(channel[k]*gain,-32768,32767),true);
+  }
   return new Blob([buffer],{type:"audio/wav"});
+}
+
+function audioBytes(uri){
+  const raw=atob(uri.slice(uri.indexOf(",")+1));
+  const buffer=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)buffer[i]=raw.charCodeAt(i);
+  return buffer;
 }
 
 // Paired examples are always mono, 16-bit PCM with the header from audio_uri.
 function exampleWave(uri){
-  const raw=atob(uri.slice(uri.indexOf(",")+1));
-  const buffer=Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer;
+  const buffer=audioBytes(uri).buffer;
   const view=new DataView(buffer);
   const samples=new Float32Array((buffer.byteLength-44)/2);
   for(let i=0;i<samples.length;i++)samples[i]=view.getInt16(44+2*i,true)/32768;
@@ -191,16 +209,17 @@ function playbackSource(){
   if(mode==="original"&&mix==="single")return song.audio;
   const key=mode+mix+(soloString??"");
   if(!sources.has(key)){
-    const active=mode==="original"?exampleWave(song.audio):synthesize(mode==="curve",null,soloString);
+    const active=mode==="original"?exampleWave(song.audio):
+      takeSound?retunedTake(takeAudio,mode==="curve"):synthesize(mode==="curve",null,soloString);
     const rendered=mix==="both"?together(active,exampleWave(song.partner.audio)):active;
-    sources.set(key,URL.createObjectURL(playbackWave(rendered)));
+    sources.set(key,URL.createObjectURL(playbackWave(rendered,!takeSound||mix==="both")));
   }
   return sources.get(key);
 }
 
 function refreshAudio(time,playing){
   stopAudition();
-  if(bank)soundLabels();
+  soundLabels();
   audio.pause();
   audio.src=playbackSource();
   audio.playbackRate=speed;

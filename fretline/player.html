@@ -223,6 +223,7 @@ __SHAPE_STYLE__
 <div class="group" id="tone" hidden>
 <span class="small">Tab sound</span>
 <button id="electric"><span>Electric</span> <kbd>Q</kbd></button>
+<button id="takeSound" aria-pressed="false" hidden>Retune recording <kbd>Z</kbd></button>
 <button id="pluck">Hear position <kbd>H</kbd></button>
 <button id="saveWave"><span>Tab + pitch WAV</span> <kbd>W</kbd></button>
 </div>
@@ -444,7 +445,7 @@ function roll(t,active){
     const lastFrame=Math.min(Math.round(end(i)/hop),(origin+span)/hop);
     let prev=null;
     for(let k=firstFrame;k<lastFrame;k++){
-      const raw=pitchAt(i,k),m=centsView?(raw-n.midi)*100:raw;
+      const raw=displayedPitch(i,k),m=centsView?(raw-n.midi)*100:raw;
       if(raw==null||m<low||m>high){prev=null;continue}
       if(prev!=null&&Math.abs(m-prev)<(centsView?80:2.5)){
         const color=close&&n.string===song.cue.strings[1]?mint:i===active?gold:"#cc9e65";
@@ -455,7 +456,7 @@ function roll(t,active){
   }
   const px=x(t);
   line(px,0,px,h,mint,1.4);
-  const raw=pitchAt(active,Math.round(t/hop));
+  const raw=displayedPitch(active,Math.round(t/hop));
   const measured=centsView?(raw!=null&&active>=0?(raw-notes[active].midi)*100:null):raw;
   if(measured!=null&&measured>=low&&measured<=high)dot(px,y(measured),4,gold);
   const occupied=Array(7).fill(-Infinity);
@@ -495,7 +496,7 @@ function neck(i,t){
     if(marker||f===n?.fret||count<22)label(f,pos(f),h-10,f===n?.fret?mint:dim,11);
   }
   function movement(k){
-    const note=notes[k],pitch=pitchAt(k,Math.round(t/hop));
+    const note=notes[k],pitch=displayedPitch(k,Math.round(t/hop));
     if(!note.fret||pitch==null||editing)return 0;
     return clamp((pitch-note.midi)/2,-0.35,1)*gap*0.5*(note.string>3?1:-1);
   }
@@ -540,7 +541,7 @@ function tag(n){
   return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?motion+n.vibrato+" Hz"+depth:""].filter(Boolean).join(" · ");
 }
 function draw(){
-  const t=audio.currentTime,i=current(t),n=notes[i],m=pitchAt(i,Math.round(t/hop));
+  const t=audio.currentTime,i=current(t),n=notes[i],m=displayedPitch(i,Math.round(t/hop));
   const upcoming=audio.paused&&!editing&&t<notes[0].t;
   $("time").textContent=clock(t);
   $("current").textContent=n?nameOf(n.midi):upcoming?"Next "+nameOf(notes[0].midi):"";
@@ -549,7 +550,8 @@ function draw(){
   $("delta").textContent=delta==null?"":(delta>=0?"+":"")+delta+"¢";
   $("position").textContent=n?" / String "+n.string+" · Fret "+n.fret:"";
   if(upcoming)$("position").textContent=" / First note · String "+notes[0].string+" · Fret "+notes[0].fret;
-  $("technique").textContent=n?tag(n):"";
+  $("technique").textContent=!n?"":takeSound&&mode==="tab"?"Straightened":
+    takeSound&&mode==="original"&&n.measured?tag(n.measured):tag(n);
   if(editing)showPositions(i);
   if(song.reference){
     const ref=song.reference[i];
@@ -691,8 +693,8 @@ const commands=[
   ["S","Change speed",changeSpeed,"speed"],["A","Set loop start",setA,"markA"],
   ["B","Set loop end and repeat",setB,"markB"],["L","Toggle loop",()=>setLoop(!looping),"loop"],
   ["1","Listen to recording",()=>selectMode("original"),"original"],
-  ["2","Listen to tab",()=>selectMode("tab"),"tab"],
-  ["3","Listen to tab with pitch",()=>selectMode("curve"),"curve"],
+  ["2",()=>takeSound?"Listen to the straightened recording":"Listen to tab",()=>selectMode("tab"),"tab"],
+  ["3",()=>takeSound?"Listen to the edited recording":"Listen to tab with pitch",()=>selectMode("curve"),"curve"],
   ["ArrowLeft","Back one second",()=>seek(audio.currentTime-1)],
   ["ArrowRight","Forward one second",()=>seek(audio.currentTime+1)],
   ["Home","Go to beginning",()=>seek(0)],["End","Go to end",()=>seek(duration)],
@@ -721,13 +723,16 @@ function configureRecording(){
   for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
 
   commands.length=baseCommands;
-  $("tone").hidden=!bank;
+  $("tone").hidden=!bank&&!song.lead;
+  $("electric").hidden=$("pluck").hidden=!bank;
+  $("takeSound").hidden=!song.lead;
+  soundLabels();
   if(bank){
-    soundLabels();
     commands.push(["Q","Switch tab sound between electric and synth",switchSound,"electric"],
-      ["H","Hear the selected position",audition,"pluck"],
-      ["W","Export the rendered tab as WAV",renderWave,"saveWave"]);
+      ["H","Hear the selected position",audition,"pluck"]);
   }
+  if(song.lead)commands.push(["Z","Switch between the instrument and retuned recording",()=>toggleTakeSound(),"takeSound"]);
+  if(bank||song.lead)commands.push(["W","Export the current rendering as WAV",renderWave,"saveWave"]);
   $("savePitch").hidden=!independent;
   if(independent)commands.push(["C","Export pitch curves by string",pitchCSV,"savePitch"]);
   $("shapeOpen").hidden=!independent||!notes.some(canShape);
@@ -805,6 +810,7 @@ function configureRecording(){
 
 function loadRecording(data,paired=false){
   stopAudition();
+  resetTakeSound();
   const time=paired?audio.currentTime:0,playing=paired&&!audio.paused;
   audio.pause();
   if(editing)setEditing(false);
@@ -850,7 +856,8 @@ dialog.onclose=()=>{if(!$("import").open)focusBeforeDialog?.focus()};
 function list(){
   $("actions").replaceChildren();
   const available=shape.open?shapeActions():canImport&&practice.open?practiceActions():commands;
-  for(const [key,label,action] of available){
+  for(const [key,title,action] of available){
+    const label=typeof title==="function"?title():title;
     if(!(label+" "+key).toLowerCase().includes(search.value.toLowerCase()))continue;
     const button=document.createElement("button");button.textContent=label;
     if(key){
