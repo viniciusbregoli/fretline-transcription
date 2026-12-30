@@ -64,6 +64,14 @@ class LeadTests(unittest.TestCase):
         self.assertEqual(len(values), 12)
         self.assertIsNone(trace(np.full(4, 64.0), np.ones(4), 64, 1))
 
+    def test_fast_release_keeps_the_tail_without_stepping_to_a_lower_pitch(self):
+        pitch = np.r_[np.full(15, 50), np.linspace(50, 53.4, 22), np.full(35, 53.4),
+                      53.1, 52.7, 52.3, 51.8, 51.5, 50.85, 50.25, np.full(30, 50)]
+        full = np.r_[pitch, np.full(25, 49)]
+        _, values = trace(full, np.ones(len(full)), 50, 6)
+        self.assertEqual(len(values), len(pitch))
+        self.assertAlmostEqual(values[-1], 50)
+
     def test_vibrato_rate_and_depth_even_after_a_straight_attack(self):
         t = np.arange(400) / 100
         for hz, depth in [(1.2, 8), (4, 9), (6, 26)]:
