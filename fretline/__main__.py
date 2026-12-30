@@ -57,15 +57,17 @@ def main():
     models.add_argument("--model", type=Path, help="String model (default runs/strings.npy)")
     models.add_argument("--phrase-model", type=Path, help="Rescore attacks and strings using a trained forest")
     models.add_argument("--neural-model", type=Path, help="Transcribe simultaneous notes and their releases")
-    parser.add_argument("--lead", action="store_true", help="Follow a single guitar voice with the neural model")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lead", action="store_true", help="Follow a single guitar voice with the neural model")
+    mode.add_argument("--double-stops", action="store_true", help="Follow bends over a ringing string")
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--suppress-retriggers", action="store_true",
                         help="Filter possible extra attacks during bends and vibrato")
     parser.add_argument("--pitch", action="store_true", help="Write a pitch curve instead of one row per attack")
     args = parser.parse_args()
-    if args.lead:
+    if args.lead or args.double_stops:
         if args.phrase_model or args.model:
-            parser.error("--lead requires a neural model")
+            parser.error("--lead and --double-stops require a neural model")
         args.neural_model = args.neural_model or Path("runs/neural.npz")
     if args.phrase_model and args.suppress_retriggers:
         parser.error("The phrase model needs unfiltered attacks")
@@ -79,7 +81,8 @@ def main():
         from . import calibrate, curves, network, polyphony
 
         profile = calibrate.Profile.load(args.profile) if args.profile else None
-        notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model), profile=profile)
+        notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model),
+                                              profile=profile, pairs=args.double_stops)
         if args.lead:
             from . import lead
 

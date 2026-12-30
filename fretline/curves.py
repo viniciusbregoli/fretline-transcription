@@ -1,6 +1,6 @@
 """Follow pitch motion within notes and separate overtones of ringing strings."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -9,6 +9,13 @@ from .pitch import track_pitch
 from .spectrum import RATE
 
 HOP = RATE // 100
+
+
+@dataclass(frozen=True)
+class PitchPath:
+    """A measured fragment starting at an absolute 10 ms frame."""
+    start: int
+    values: tuple[float, ...]
 
 
 def melody(samples, notes):
@@ -129,4 +136,10 @@ def string_pitch(samples, notes, dominant):
         solo = (local > 0).sum(axis=1)[t] == 1
         moving = solo & (distance <= 4) & ((distance > 0.5) | np.isnan(estimate))
         result[t + first, s] = np.where(moving, voice, estimate)
+    for note in notes:
+        if guide := getattr(note, "guide", None):
+            start = guide.start
+            stop = min(round(note.end * 100), start + len(guide.values), len(result))
+            if stop > start:
+                result[start:stop, note.string - 1] = guide.values[:stop - start]
     return result

@@ -1,11 +1,12 @@
 """Decode independent pitch activations into notes on six physical strings."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import permutations
 
 import numpy as np
 
-from .curves import follow_bends, melody
+from . import double_stops
+from .curves import PitchPath, follow_bends, melody
 from .fingering import HANDS, MOVE, OPEN, Note, position_costs
 from .inharmonicity import string_scores
 from .network import predict
@@ -20,6 +21,7 @@ SHAPES = [np.asarray(list(permutations(range(6), count))) for count in range(7)]
 @dataclass(frozen=True)
 class TimedNote(Note):
     end: float
+    guide: PitchPath | None = field(default=None, kw_only=True, repr=False)
 
 
 def candidates(logits, duration, threshold):
@@ -90,11 +92,12 @@ def fingering(frames, pitches, strength, strings, weight=1.25, open_cost=0.5, wi
     return assignment
 
 
-def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None, examples=None):
+def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None, examples=None, pairs=False):
     frames, p, strength, strings, activity = candidates(logits, duration, threshold)
     pitches = PITCHES[p]
+    groups = double_stops.pair_frames(frames, pitches, activity) if pairs else frames
     if profile is None and examples is None:
-        assignment = fingering(frames, pitches, strength, strings)
+        assignment = fingering(groups, pitches, strength, strings)
     else:
         if samples is None:
             raise ValueError("A string profile needs the 16 kHz waveform")
@@ -103,7 +106,7 @@ def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None,
         else:
             spacing = string_probabilities(samples, frames, pitches, examples)
         # The network still helps where a muted pluck has few measurable peaks.
-        assignment = fingering(frames, pitches, strength, 3 * spacing + 0.5 * strings, weight=1)
+        assignment = fingering(groups, pitches, strength, 3 * spacing + 0.5 * strings, weight=1)
     notes = []
     free_until = [duration] * 6
     for i in reversed(range(len(frames))):
@@ -123,13 +126,16 @@ def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None,
     return notes[::-1]
 
 
-def analyze(samples, rate, model, *, profile=None):
+def analyze(samples, rate, model, *, profile=None, pairs=False):
     x = resample(samples, rate)
     notes = decode(predict(spectrum(x, RATE), model), len(samples) / rate, samples=x, profile=profile,
-                   examples=getattr(model, "string_profiles", None))
+                   examples=getattr(model, "string_profiles", None), pairs=pairs)
     pitch = melody(x, notes)
-    return follow_bends(x, notes, pitch), x, pitch
+    notes = follow_bends(x, notes, pitch)
+    if pairs:
+        notes = double_stops.follow(x, notes)
+    return notes, x, pitch
 
 
-def transcribe(samples, rate, model, *, profile=None):
-    return analyze(samples, rate, model, profile=profile)[0]
+def transcribe(samples, rate, model, *, profile=None, pairs=False):
+    return analyze(samples, rate, model, profile=profile, pairs=pairs)[0]
