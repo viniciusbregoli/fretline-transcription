@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from fretline.__main__ import write_string_pitch
+from fretline.chord_benchmark import evaluate, examples
 from fretline.curves import follow_bends, melody, steady_frames, string_pitch, usual_tuning
 from fretline.neural_benchmark import pitch_score
 from fretline.polyphony import TimedNote
@@ -19,6 +20,15 @@ def octave_vibrato():
 
 
 class CurveTests(unittest.TestCase):
+    def test_chord_score_counts_each_ringing_string_and_excludes_missing_labels(self):
+        name, audio, picks, pitch = next(examples(4, 34))
+        self.assertEqual(len({p.string for p in picks}), 4)
+        pitch[0][15] = np.nan
+        counts = evaluate([(name, audio, picks, pitch)])
+        self.assertEqual(counts[name]["frames"], 289)
+        self.assertEqual(counts["held"]["frames"], 870)
+        self.assertGreater(counts["held"]["within_10"], 700)
+
     def test_fast_vibrato_does_not_move_the_lower_octave(self):
         notes = [TimedNote(.1, 57, 4, 1.1), TimedNote(.1, 69, 1, 1.1)]
         samples = octave_vibrato()

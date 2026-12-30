@@ -25,6 +25,7 @@ from .techs import recording
 class Pick:
     time: float
     midi: int
+    string: int | None = None
 
 
 def examples(seed=38271):
@@ -80,7 +81,7 @@ def recorded_examples(root, selector, seed=287):
             mix[start:start + len(voice)] += voice
             mix[-4100:-3200] *= np.linspace(1, 0, 900)
             mix = mix * .78 / np.max(abs(mix))
-            picks = [Pick(.2 + delay / 100, note.midi), Pick(.2, midi)]
+            picks = [Pick(.2 + delay / 100, note.midi, note.string), Pick(.2, midi, string)]
             yield f"{player}_{source}_{gesture}", mix, picks, [pitch, held]
 
 

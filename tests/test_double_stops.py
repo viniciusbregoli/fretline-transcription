@@ -115,5 +115,6 @@ class DoubleStopTests(unittest.TestCase):
             name, x, picks, truth = next(recorded_examples(None, None))
         self.assertTrue(name.endswith("Bendings"))
         self.assertEqual([p.midi for p in picks], [67, 60])
+        self.assertEqual([p.string for p in picks], [2, 3])
         self.assertAlmostEqual(max(abs(x)), .78)
         self.assertEqual(compare(picks, truth, [], None)["first_frames"], 239)
