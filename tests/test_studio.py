@@ -29,6 +29,7 @@ from test_double_stops import bent_pair
 from test_fretline import RATE, tone, wav_bytes
 from test_fretline import pluck as moving_note
 from test_neural import activations
+from test_slides import fret_run
 
 
 def fundamental_model():
@@ -812,6 +813,20 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(p.evaluate("notes.map(n=>n.midi)"), attacks)
             if len(attacks) == 1:
                 self.assertAlmostEqual(p.evaluate("notes[0].bend"), 100, delta=5)
+
+    def test_lead_worker_keeps_the_pick_through_the_last_fret_of_a_slide(self):
+        p = self.page
+        samples, picks = fret_run(-7)
+        p.evaluate(r"""picks=>{
+          $("transcriber").textContent+="\ndecode=()=>"+JSON.stringify(picks)+";";
+        }""", [dict(t=n.time, end=n.end, midi=n.midi, string=n.string, fret=n.fret) for n in picks])
+        p.keyboard.press("g")
+        p.locator("#localFile").set_input_files({"name": "slide.wav", "mimeType": "audio/wav",
+                                                 "buffer": wav_bytes(samples)})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.fret,n.slide])"), [[.1, 62, 4, 12, -7]])
+        self.assertAlmostEqual(p.evaluate("notes[0].curve.at(-9)"), 55, delta=.05)
 
     def test_lead_worker_recovers_a_fast_bend_from_the_destination_pitch(self):
         p = self.page

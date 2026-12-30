@@ -129,6 +129,38 @@ class PlayerBrowserTests(unittest.TestCase):
         p.keyboard.press("ArrowRight")
         self.assertEqual(p.evaluate("shaping.draft.bend"), 101)
 
+    def test_slide_on_the_neck_can_be_resized_flattened_and_restored(self):
+        p = self.page
+        p.set_viewport_size({"width": 350, "height": 640})
+        note = LeadNote(.1, 62, 4, .81, (62,) * 16 + tuple(range(61, 55, -1)) + (55,) * 49, 0, 0, 0, -7)
+        path = self.root / "slide.html"
+        path.write_text(render(tone(), RATE, [note], "Slide"))
+        p.goto(path.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        p.evaluate("selectNote(0)")
+        self.assertEqual(p.evaluate("[soundingFret(0,.2),soundingFret(0,.3),soundingFret(0,.6)]"), [12, 7, 5])
+        self.assertLess(p.evaluate("lowCents"), -700)
+        p.keyboard.press("e")
+        self.assertTrue(p.locator('#strings [data-string="3"]').is_disabled())
+        self.assertTrue(p.locator('#strings [data-string="2"]').is_disabled())
+        for key in ["Escape", "x", "-", "Enter"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("[notes[0].slide,notes[0].curve.at(-1)]"), [-6, 56])
+        with self.download("t", "slide.csv").open() as tab:
+            self.assertEqual(next(csv.DictReader(tab))["possible_slide_to_fret"], "6")
+        self.assertEqual(self.download("m", "slide.mid").read_bytes(), performance(dict(notes=p.evaluate("notes"), hop=.01)))
+        for key in ["x", "0", "Enter"]:
+            p.keyboard.press(key)
+        self.assertNotIn("slide", p.evaluate("notes[0]"))
+        self.assertEqual(p.evaluate("notes[0].measured.slide"), -7)
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("notes[0].slide"), -6)
+        p.goto(self.download("Control+s", "copy.html").as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        for key in ["x", "m", "Enter"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("[notes[0].slide,soundingFret(0,.6)]"), [-7, 5])
+
     def test_pitch_interpolation_preserves_gaps_and_retimes_vibrato(self):
         self.open_motion()
         result = self.page.evaluate("""()=>{

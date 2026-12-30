@@ -30,6 +30,16 @@ class MotionTests(unittest.TestCase):
 
 
 class PlayerTests(unittest.TestCase):
+    def test_long_slide_widens_only_its_own_pitch_wheel(self):
+        notes = [dict(t=0, end=.2, string=2, midi=67, slide=-7, curve=[67] * 10 + [60] * 10),
+                 dict(t=0, end=.2, string=3, midi=62, curve=[64] * 20)]
+        midi = performance(dict(notes=notes, hop=.01))
+        self.assertIn(bytes([0xb1, 6, 12]), midi)
+        self.assertIn(bytes([0xb2, 6, 4]), midi)
+        wheel = round(8192 * (1 - 7 / 12))
+        self.assertIn(bytes([0xe1, wheel & 127, wheel >> 7]), midi)
+        self.assertIn(bytes([0xe2, 0, 96]), midi)
+
     def test_lead_velocity_and_level_windows_stop_at_the_next_pick(self):
         t = np.arange(RATE) / RATE
         samples = np.sin(2 * np.pi * 200 * t) * np.where(t < .4, .25, 1)

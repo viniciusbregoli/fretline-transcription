@@ -93,6 +93,20 @@ class ScoreTests(unittest.TestCase):
         self.press("Escape")
         self.assertEqual(p.evaluate("document.activeElement.id"), "sheetOpen")
 
+    def test_slide_destinations_do_not_add_picks(self):
+        data = example()
+        data["notes"][0].update(curve=[57] * 15 + [62] * 30, bend=0, slide=5)
+        data["notes"][1].update(curve=[64] * 12 + [61] * 56, vibrato=0, slide=-3)
+        self.load(data)
+        self.assertEqual(self.page.locator("#sheet .fret").count(), 14)
+        self.assertEqual(self.page.locator("#sheet .motionLine").count(), 2)
+        tab = self.download("t", "slide.txt").read_text()
+        self.assertIn("D|7/12", tab)
+        self.assertIn(r"B|5\2", tab)
+        xml = ElementTree.parse(self.download("x", "slide.musicxml"))
+        directions = [e.text for e in xml.findall(".//technical/other-technical")]
+        self.assertCountEqual(directions, ["Slide to fret 12", "Slide to fret 2"])
+
     def test_fast_repeated_picks_and_pickup_keep_their_order(self):
         p = self.page
         result = p.evaluate("""() => {
