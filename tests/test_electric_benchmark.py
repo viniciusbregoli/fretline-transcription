@@ -1,0 +1,54 @@
+from types import SimpleNamespace
+import unittest
+from unittest.mock import call, patch
+
+import numpy as np
+
+from fretline import electric_benchmark
+from fretline.polyphony import TimedNote
+from fretline.spectrum import RATE
+
+
+def message(delta, kind="note_on", channel=0, midi=64, velocity=90):
+    return SimpleNamespace(time=delta, type=kind, channel=channel, note=midi, velocity=velocity)
+
+
+class ElectricBenchmarkTests(unittest.TestCase):
+    def test_midi_channels_are_independent_and_all_messages_advance_time(self):
+        notes = electric_benchmark.annotations([
+            message(.125, "control_change"),
+            message(0, channel=1),
+            message(.125),
+            message(.125, velocity=0),
+            message(.125, "note_off", channel=1),
+        ])
+        self.assertEqual(notes, [TimedNote(.125, 64, 2, .5), TimedNote(.25, 64, 1, .375)])
+
+    def test_repeated_pick_closes_previous_and_ignores_short_or_incomplete_events(self):
+        notes = electric_benchmark.annotations([
+            message(.2), message(.03), message(.04), message(.5),
+        ])
+        self.assertEqual(len(notes), 2)
+        self.assertAlmostEqual(notes[0].time, .23)
+        self.assertAlmostEqual(notes[0].end, .27)
+        self.assertEqual(notes[1].time, notes[0].end)
+        self.assertAlmostEqual(notes[1].end, .77)
+
+    def test_pooled_scores_use_pickup_only_as_a_reference(self):
+        high = TimedNote(.1, 64, 1, .5)
+        wrong_string = TimedNote(.1, 64, 2, .5)
+        late_end = TimedNote(.55, 57, 3, 1.2)
+        pieces = {"01": [high], "02": [high, TimedNote(.55, 57, 3, .88)]}
+        x, y = np.zeros(8000), np.ones(20000)
+        with (patch.object(electric_benchmark, "recording", side_effect=[x, y]) as audio,
+              patch.object(electric_benchmark, "transcribe", side_effect=[[wrong_string], [late_end]]) as run):
+            result = electric_benchmark.evaluate("root", "net", pieces, "micamp")
+        self.assertEqual(audio.call_args_list, [
+            call("root", "P3", "micamp", name, group="music") for name in pieces
+        ])
+        self.assertEqual(run.call_args_list, [call(x, RATE, "net"), call(y, RATE, "net")])
+        self.assertEqual(result["note_f1"], .8)
+        self.assertEqual(result["tab_f1"], .4)
+        self.assertEqual(result["note_with_end_f1"], .4)
+        self.assertEqual(result["tab_with_end_f1"], 0)
+        self.assertEqual(result["pieces"]["02"]["tabs"], 1)
