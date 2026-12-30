@@ -1,23 +1,12 @@
 """Estimate a melody from audio, then rank playable strings for each note."""
 
 import wave
-from dataclasses import dataclass
 
 import numpy as np
 
-OPEN = np.array([64, 59, 55, 50, 45, 40])
+from .fingering import OPEN, Note, assign_frets
+
 PITCHES = np.arange(40, 87)
-
-
-@dataclass(frozen=True)
-class Note:
-    time: float
-    midi: int
-    string: int
-
-    @property
-    def fret(self):
-        return self.midi - int(OPEN[self.string - 1])
 
 
 def read_audio(source):
@@ -42,12 +31,29 @@ def harmonics(midi, bins, rate):
     return np.rint(hz[..., None] * np.arange(1, 9) * bins / rate).astype(int)
 
 
-def detect(samples, rate):
-    """Return one pitch per spectral attack. Chords are a known limitation."""
-    hop = round(rate * 0.01)
-    size = round(rate * 0.04)
-    padded = np.pad(samples, (size // 2, size))
-    frames = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop]
+def continues_note(samples, rate, center, midi):
+    """Check for a periodic waveform spanning the candidate attack without a new energy rise."""
+    width = round(0.032 * rate)
+    if center < width or center + width > len(samples):
+        return False
+    window = samples[center - width:center + width]
+    if np.sum(window[width:] ** 2) >= 1.1 * np.sum(window[:width] ** 2):
+        return False
+    # Search within a whole step of the estimated pitch as it moves.
+    period = rate / (440 * 2 ** ((midi - 69) / 12))
+    low, high = round(period * 2 ** (-2 / 12)), round(period * 2 ** (2 / 12))
+    start = width // 2
+    frame = window[start:start + width]
+    shifted = window[start + low:start + width + high]
+    corr = np.correlate(shifted, frame, mode="valid")
+    energy = np.r_[0, np.cumsum(shifted ** 2)]
+    norm = np.sum(frame ** 2) + energy[width:] - energy[:-width]
+    # Normalize by both frames' energy so a sudden drop also breaks continuity.
+    return np.any((norm > 0) & (2 * corr > 0.90 * norm))
+
+
+def spectral_flux(frames):
+    size = frames.shape[1]
     # Keep only the last spectrum across batches, including on long recordings.
     flux = np.empty(len(frames))
     previous = np.zeros((1, size // 2 + 1))
@@ -58,6 +64,16 @@ def detect(samples, rate):
         diff = np.diff(spectrum, axis=0, prepend=previous)
         flux[first:first + len(batch)] = np.maximum(0, diff).mean(axis=1)
         previous = spectrum[-1:]
+    return flux
+
+
+def detect(samples, rate, *, suppress_retriggers=False):
+    """Return one pitch per spectral attack. Chords are a known limitation."""
+    hop = round(rate * 0.01)
+    size = round(rate * 0.04)
+    padded = np.pad(samples, (size // 2, size))
+    frames = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop]
+    flux = spectral_flux(frames)
     if flux.max() < 1e-5:
         return []
     floor = np.median(flux) + 0.09 * (np.percentile(flux, 99) - np.median(flux))
@@ -84,8 +100,13 @@ def detect(samples, rate):
         # Zero-fill harmonics beyond Nyquist instead of wrapping to lower frequencies.
         peaks_at_pitch = np.pad(spec, (0, 1))[np.minimum(indexes, len(spec))]
         score = np.sqrt(peaks_at_pitch) @ weights
-        if score.max() > 0:
-            notes.append((start / rate, int(PITCHES[score.argmax()])))
+        if score.max() <= 0:
+            continue
+        midi = int(PITCHES[score.argmax()])
+        if (suppress_retriggers and notes and abs(notes[-1][1] - midi) <= 2
+                and continues_note(samples, rate, start, midi)):
+            continue
+        notes.append((start / rate, midi))
     return notes
 
 
@@ -109,14 +130,19 @@ def fit(features, strings):
     return np.linalg.solve(x.T @ x + np.eye(x.shape[1]), x.T @ y)
 
 
-def predict(midi, features, weights):
+def best_string(midi, scores):
     options = candidates(midi)
-    scores = features @ weights
     return int(options[np.argmax(scores[options - 1])])
 
 
-def transcribe(samples, rate, weights):
-    return [
-        Note(time, midi, predict(midi, features(samples, rate, time, midi), weights))
-        for time, midi in detect(samples, rate)
-    ]
+def predict(midi, features, weights):
+    return best_string(midi, features @ weights)
+
+
+def score_notes(samples, rate, events, weights):
+    return np.array([features(samples, rate, t, midi) @ weights for t, midi in events]).reshape(-1, 6)
+
+
+def transcribe(samples, rate, weights, *, suppress_retriggers=False):
+    events = detect(samples, rate, suppress_retriggers=suppress_retriggers)
+    return assign_frets(events, score_notes(samples, rate, events, weights))

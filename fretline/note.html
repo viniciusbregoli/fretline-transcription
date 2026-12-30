@@ -1,0 +1,53 @@
+<dialog id="notePanel" aria-labelledby="noteTitle">
+<div class="row">
+<div><span class="small" id="noteLabel"></span><h2 id="noteTitle"></h2></div>
+<div class="group">
+<button id="noteAdd"><span>Add note</span> <kbd>+</kbd></button>
+<button id="noteClose">Close <kbd>Esc</kbd></button>
+</div>
+</div>
+<canvas id="noteView" role="img" aria-label="Pick and release against nearby notes and the original waveform"></canvas>
+<div id="noteListen" class="group">
+<button id="noteHear">Note <kbd>Space</kbd></button>
+<button id="notePhrase">Phrase <kbd>P</kbd></button>
+<button id="noteOriginal">Recording <kbd>R</kbd></button>
+<button id="noteTake" aria-pressed="false" hidden>Retune take <kbd>Z</kbd></button>
+<span id="noteMotion" class="readout"></span>
+</div>
+<fieldset id="noteControls">
+<legend class="small">String</legend>
+<div id="noteStrings" role="group" aria-label="Choose a string"></div>
+<div id="noteFields">
+<div>
+<label for="noteFret">Fret <kbd>↑</kbd> <kbd>↓</kbd></label>
+<div><button id="fretDown" aria-label="Lower fret">−</button>
+<input type="number" id="noteFret" min="0" max="22" step="1" required>
+<button id="fretUp" aria-label="Raise fret">+</button></div>
+</div>
+<div>
+<label for="noteTime">Start (s) <kbd>←</kbd> <kbd>→</kbd></label>
+<div><button id="timeDown" aria-label="Move pick earlier">−</button>
+<input type="number" id="noteTime" min="0" step=".01" required>
+<button id="timeUp" aria-label="Move pick later">+</button></div>
+</div>
+<div>
+<label for="noteLength">Length (s) <kbd>[</kbd> <kbd>]</kbd></label>
+<div><button id="lengthDown" aria-label="Shorten note">−</button>
+<input type="number" id="noteLength" min=".05" step=".01" required>
+<button id="lengthUp" aria-label="Lengthen note">+</button></div>
+</div>
+</div>
+</fieldset>
+<p role="status" id="noteHint"></p>
+<div class="row">
+<div class="group">
+<button id="noteDelete"><span>Remove</span> <kbd>Del</kbd></button>
+<button id="noteGap">Fit in gap <kbd>G</kbd></button>
+</div>
+<button id="noteApply"><span>Apply</span> <kbd>Enter</kbd></button>
+</div>
+<div class="row" id="noteHelp">
+<span><kbd>Shift</kbd> + arrows or brackets for octaves and 0.1 s steps</span>
+<span><kbd>?</kbd> Keys</span>
+</div>
+</dialog>

@@ -1,0 +1,21 @@
+<dialog id="ear" aria-labelledby="earTitle" aria-describedby="earHint">
+<div class="row">
+<span class="small">Play by ear</span>
+<span id="earScore"></span>
+<button id="earClose" aria-label="Back to tab">Esc</button>
+</div>
+<div id="earSteps" aria-hidden="true"></div>
+<h2 id="earTitle"></h2>
+<p id="earHint" role="status"></p>
+<canvas id="earPlot" aria-label="Recording playback"></canvas>
+<div id="earChoices">
+<button id="earBend"><span></span> <kbd>B</kbd></button>
+<button id="earSlide"><span>Slide</span> <kbd>S</kbd></button>
+</div>
+<div class="row" id="earControl">
+<button id="earReplay">Replay <kbd>Space</kbd></button>
+<button id="earSlow" aria-pressed="false">½ speed <kbd>H</kbd></button>
+<button id="earMisses" hidden>Retry misses <kbd>M</kbd></button>
+<button id="earNext" hidden><span>Next</span> <kbd>N</kbd></button>
+</div>
+</dialog>

@@ -1,0 +1,89 @@
+#sheetOpen{padding:5px 9px;min-height:30px;background:transparent;color:var(--ink);font-size:12px}
+#sheet{width:min(1240px,97%);max-height:96dvh;height:min(950px,96dvh);padding:20px;overflow:hidden;font-size:13px}
+#sheet[open]{display:flex;flex-direction:column}
+#sheet::backdrop{background:#070a09db}
+#sheet .group{flex-wrap:wrap;gap:5px}
+#sheet button:not(.staffBar){border:1px solid var(--line);border-radius:7px;background:#222a25;min-height:33px;width:auto;justify-content:center;padding:6px 10px;font-size:12px}
+#sheet button:not(.staffBar):enabled:hover{border-color:var(--low)}
+#sheet button[aria-pressed=true]:not(.staffBar),#sheet #sheetPlay{color:#102017;background:var(--mint)}
+#sheet button[aria-pressed=true] kbd,#sheet #sheetPlay kbd{color:inherit;border-color:#468563}
+#sheetLabel{color:var(--mint)}
+#sheetTitle{font-size:clamp(20px,2.2vw,28px);margin:2px 0 0;letter-spacing:-.04em;line-height:1.1;overflow-wrap:anywhere}
+#sheetHeader>div:first-child{min-width:0;flex:1 1 200px}
+#sheetHeader>div:first-child h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sheetTransport{margin:15px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+#sheet #sheetPlay{min-width:102px}
+#sheet #sheetGrid{border-color:#486d55;color:var(--mint)}
+#barCount{text-align:center;min-width:64px}
+#gridControls{margin-bottom:12px;gap:8px}
+#sheetBpm{width:74px;padding:6px 3px 6px 9px;font:13px var(--mono);border:1px solid var(--line);background:#101512;border-radius:6px}
+#sheetTiming{margin:0;flex-basis:100%;color:var(--low);font-size:12px}
+#sheetPaper{background:#f4f0e5;color:#27271e;flex:1;min-height:140px;overflow:auto;padding:12px clamp(10px,2vw,26px) 20px;border-radius:9px;overscroll-behavior:contain;scrollbar-color:#c0b9a4 #f4f0e5}
+#sheetPaper:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#sheetBars,.printedBars{width:100%}
+.staffLine{display:flex;margin:0;border-bottom:1px solid #dcd6c7;break-inside:avoid;align-items:flex-start}
+#sheet .staffBar,.printedBars .staffBar{display:block;min-height:0;margin:0;padding:4px 0 6px;border:none;background:transparent;line-height:0;border-radius:0}
+#sheet .staffBar:focus-visible{outline:2px solid #917035;outline-offset:-2px}
+#sheet .staffBar:hover{background:#e8e2d1}
+#sheet .staffBar.is-loop{box-shadow:inset 0 -3px #3c775e;background:#e2e9d8}
+#sheet .staffBar.is-current{background:#d9e8da}
+.staffBar svg{display:block;width:100%;height:auto;stroke:none;fill:#282a22;line-height:1;stroke-linecap:butt}
+.staffBar text{font-family:var(--mono);text-anchor:middle;dominant-baseline:central;font-variant-numeric:tabular-nums}
+.staffBar .stringLine{stroke:#968f7b;stroke-width:.75}
+.staffBar .barRule{stroke:#524f41;stroke-width:1.4}
+.staffBar .beatRule{stroke:#c9c3ae;stroke-dasharray:2 3;stroke-width:.75}
+.staffBar .barNumber{fill:#645e4f;font-size:12px;font-weight:700;text-anchor:start}
+.staffBar .barTime{fill:#777160;font-size:10px;text-anchor:end}
+.staffBar .beatCount{font-size:11px;fill:#79735f}
+.staffBar .tune{fill:#615947;font-size:12px}
+.staffBar .ring{stroke:#9da791;stroke-width:3}
+.staffBar .carry{stroke:#48573e;stroke-width:1;fill:none}
+.staffBar .motionLine{fill:none;stroke:#a84223;stroke-width:1.35;stroke-linejoin:round}
+.staffBar .motionLabel{fill:#9d4525;font-size:11px;font-weight:600}
+.staffBar .fret rect{fill:#f4f0e5}
+.staffBar .fret text{fill:#151711;font-weight:700}
+.staffBar .fret .gesture{fill:#9d4525;stroke:#f4f0e5;stroke-width:2;paint-order:stroke;font-size:11px;text-anchor:start}
+#sheet .staffBar.is-current .fret rect{fill:#d9e8da}
+#sheet .staffBar .fret:hover rect,#sheet .staffBar .fret.is-active rect{fill:#1b5d43}
+#sheet .staffBar .fret:hover text:not(.gesture),#sheet .staffBar .fret.is-active text:not(.gesture){fill:#fff}
+.staffBar .scoreCursor{stroke:#16744c;stroke-width:1.4;opacity:0;pointer-events:none}
+.staffBar.is-current .scoreCursor{opacity:.78}
+#sheetLegend{color:#726b57;padding:14px 0 0;font-size:12px}
+#sheetLegend b{color:#9d4525;font:700 15px var(--mono)}
+#sheetLegend i{display:inline-block;background:#879977;height:3px;width:16px;vertical-align:middle}
+#sheetBottom{margin-top:11px;color:var(--low);font-size:12px}
+#sheetPosition{color:var(--mint)}
+#sheetBottom #sheetEdit{margin-left:4px}
+@media(max-width:760px),(max-height:570px){
+ #sheet{padding:10px;overflow-y:auto}
+ #sheetHeader,#sheetTransport,#sheetBottom{gap:6px}
+ #sheetTransport{margin:9px 0;padding-top:8px}
+ #sheet button:not(.staffBar){font-size:11px;padding:5px 7px;min-height:30px}
+ #sheet #sheetPlay{min-width:auto}
+ #sheet kbd,#sheetOpen kbd{display:none}
+ #sheet #sheetBottom kbd{display:inline}
+ #sheetBottom>span{display:none}
+ #sheetBottom{margin-top:7px}
+ #sheetPaper{padding:7px}
+ #sheetPosition{font-size:11px}
+ #barCount{min-width:44px;font-size:11px}
+ #sheet .group{gap:4px}
+}
+@media(max-width:390px){
+ #sheet .group{gap:3px}
+ #sheet button:not(.staffBar){padding:5px;font-size:11px}
+ #sheetPosition{max-width:155px}
+}
+#sheetPrintout{display:none}
+@media print{
+ body.printSheet,body.printSheet #sheetPrintout{color:#181812;background:white;color-scheme:light}
+ body.printSheet main{display:none!important}
+ body.printSheet #sheetPrintout{display:block}
+ #sheetPrintout h1{font-size:24px}
+ #sheetPrintout p{font-size:10pt}
+ #sheetPrintout .fret rect{fill:white}
+ #sheetPrintout .fret .gesture{stroke:white}
+ #sheetPrintout .staffLine{print-color-adjust:exact}
+ #sheetPrintout .staffLine:nth-last-child(2){break-after:avoid}
+ #sheetPrintout p:last-child{break-before:avoid}
+}

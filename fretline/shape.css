@@ -1,0 +1,24 @@
+#shape{width:min(730px,95%);max-height:94dvh;padding:22px 24px;font-size:13px}
+#shape::backdrop{background:#070a09cc}
+#shape .group{flex-wrap:wrap;gap:6px}
+#shape button{width:auto;border:1px solid var(--line);padding:7px 11px;background:#222a25;min-height:34px}
+#shape button:enabled:hover{border-color:var(--low)}
+#shape button[aria-pressed=true],#shape #shapeApply{color:#102017;background:var(--mint)}
+#shape button[aria-pressed=true] kbd,#shape #shapeApply kbd{color:inherit;border-color:#468563}
+#shapeHeading{margin:15px 0 8px;gap:6px}
+#shapeTitle{font-size:19px;letter-spacing:-.04em}
+#shapeLegend,#shapeSound,#shapeDuration,#shapeHint,#shapeKeys{color:var(--low);font-size:12px}
+#shapeLegend .dot{margin:0 3px 0 0}
+#shapeLegend span+span{color:var(--mint);margin-left:8px}
+#shapeMotion,#amountReadout{color:var(--mint);font:13px var(--mono)}
+#shapePlot{height:190px;background:#111613;border:1px solid var(--line);border-radius:8px;margin:8px 0 10px}
+#shapeControls{border-block:1px solid var(--line);padding:13px 0;margin:14px 0}
+#shapeAmount{width:100%;margin:7px 0 10px;accent-color:var(--mint);cursor:pointer}
+#shapeAmount:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+#shapeHint{min-height:2.6em;margin:10px 0 8px;line-height:1.4}
+@media(max-width:570px){
+ #shape{padding:13px}#shape button{font-size:12px;padding:6px 8px;gap:4px}
+ #shapePlot{height:145px}#shape button kbd{display:none}
+ #shape .row{gap:6px}#shapeTitle{font-size:17px}
+ #shapeHeading{margin:10px 0 6px}#shapeControls{padding:10px 0;margin:10px 0}
+}
