@@ -68,11 +68,18 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 | A, B, L | Set loop start, set end and repeat, toggle loop |
 | S, P | Cycle playback speed, toggle pitch and cents |
 | D | Jump to the next disagreement in a GuitarSet recording |
+| E, then 1 through 6 | Choose a playable string for the current pitch |
+| Cmd+Z, Cmd+Shift+Z | Undo or redo a string change |
+| Cmd+S | Download a new player with the current fingering |
 | M, T | Save MIDI with pitch changes or tab CSV |
 | Cmd+K, Ctrl+K, ? | Search commands and pitch motion markers |
 | Esc | Close commands or stop and clear the loop |
 
-The mint marker shows the prediction. In GuitarSet mode an amber ring marks a different annotated position for the same pitch. The player pairs each detected note with the earliest unused annotation at that pitch within 50 ms. This comparison starts from predictions, so missed notes have no marker. Reference annotations never enter the decoder.
+Use E to pause and edit a note. Click an outlined fret or choose its string by number. J and K move between notes while editing. Play or Esc leaves the editor. Ctrl also works in place of Cmd. Save copy embeds the changes and recording in a new HTML file. The original stays untouched. The CSV includes your new positions. MIDI keeps the same pitches and timing.
+
+The optional interaction tests use Playwright and its Chromium headless shell. With Chromium installed, run `uv run --no-project --python 3.12 --with playwright --with-requirements requirements.txt python -m unittest discover -s tests`.
+
+The mint marker shows the current fingering. In GuitarSet mode an amber ring marks a different annotated position for the same pitch. The player pairs each detected note with the earliest unused annotation at that pitch within 50 ms. This comparison starts from predictions, so missed notes have no marker. Reference annotations never enter the decoder.
 
 Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. The MIDI file uses a four-semitone pitch wheel range and sustains each note to the following attack or the end of the file. Rests and overlapping strings are approximate.
 
