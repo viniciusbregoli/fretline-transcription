@@ -1,5 +1,12 @@
-/data/
-/runs/
+data/
+runs/
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.aac
+*.aiff
 .venv/
 __pycache__/
 *.pyc
