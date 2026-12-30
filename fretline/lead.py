@@ -280,22 +280,20 @@ def quick_bend(samples, pitch, frame, curve, level, midi, string, bend=0):
     return anchor, bend if bend and anchor == midi else round(height * 100), frame + first + top
 
 
-def refine_bend(samples, frame, curve, level, midi, bend):
-    """Fit the moving pitch to the waveform without smoothing across the crest."""
-    first = np.flatnonzero(np.isfinite(curve))[0]
-    values = curve[first:first + 40]
+def refine_motion(samples, frame, values, midi, threshold):
+    """Adjust moving frames in place without smoothing across a turning point."""
     centers = np.arange(2, len(values) - 2)
-    moving = abs(values[centers, None] - values[centers[:, None] + [-2, -1, 1, 2]]).max(axis=1) > .10
+    moving = abs(values[centers, None] - values[centers[:, None] + [-2, -1, 1, 2]]).max(axis=1) > threshold
     centers = centers[moving]
     if not len(centers):
-        return bend
+        return
 
     # One Gauss-Newton step per frame. The two samples are half a period
     # either side of the center. A pitch change moves them in opposite directions.
     offsets = centers[:, None] * HOP + np.arange(-HOP, HOP)
     pitch = np.interp(offsets / HOP, np.arange(len(values)), values)
     half = RATE / 880 * 2 ** ((69 - pitch) / 12)
-    times = (frame + first) * HOP + offsets
+    times = frame * HOP + offsets
 
     def sample(t):
         index = t.astype(int)
@@ -311,6 +309,12 @@ def refine_bend(samples, frame, curve, level, midi, bend):
     keep = clear & (abs(change) < .3) & (abs(values[centers] + change - midi) <= 4)
     values[centers[keep]] += change[keep]
 
+
+def refine_bend(samples, frame, curve, level, midi, bend):
+    first = np.flatnonzero(np.isfinite(curve))[0]
+    values = curve[first:first + 40]
+    refine_motion(samples, frame + first, values, midi, .10)
+
     # A short release may turn around too quickly for a sustained top.
     # Keep the percentile estimate for a held bend or a weak tail.
     strong = level[first:first + len(values)] > level.max() * .08
@@ -320,6 +324,69 @@ def refine_bend(samples, frame, curve, level, midi, bend):
         if 68 <= height <= 375 and abs(height - bend) < 35:
             return height
     return bend
+
+
+def pulse_pair(x, level, floor):
+    """Find two peaks with a trough between them and motion on both sides."""
+    peaks = np.flatnonzero((x[1:-1] > x[:-2]) & (x[1:-1] >= x[2:])) + 1
+    for j, a in enumerate(peaks):
+        if a < 2 or level[a] < floor:
+            continue
+        for b in peaks[j + 1:]:
+            period = b - a
+            if period > 33:
+                break
+            if period < 11:
+                continue
+            middle = a + 1 + x[a + 1:b].argmin()
+            left, right = x[a] - x[middle], x[b] - x[middle]
+            swing = left + right
+            if min(left, right) < .12 or max(left, right) > 1.3 or swing < .31:
+                continue
+            if min(middle - a, b - middle) < .3 * period or level[a:b + 1].min() < floor:
+                continue
+            margin = int(.75 * period + .5)
+            start = max(0, a - margin)
+            i = start + x[start:a].argmin()
+            stop = b + 1 + x[b + 1:b + margin + 1].argmin()
+            side = min(x[a] - x[i], x[b] - x[stop])
+            if min(a - i, stop - b) < .15 * period or side < max(.04, .1 * swing):
+                continue
+            # A trill spends most of each half-cycle on a fret. The squared
+            # mean speed divided by mean square speed measures how much of
+            # the interval carries the motion. A constant speed scores one.
+            if all((x[u] - x[v]) ** 2 >= .6 * (v - u) * np.sum(np.diff(x[u:v + 1]) ** 2)
+                   for u, v in ((a, middle), (middle, b))):
+                yield side + swing, a, middle, b, margin
+
+
+def short_vibrato(samples, frame, curve, level, midi, *, refine):
+    first = np.flatnonzero(np.isfinite(curve))[0]
+    values = curve[first:]
+    if len(values) < 19 or np.ptp(values) < .15:
+        return 0, 0
+    floor = level.max() * .08
+    # A short note can start at either end of the oscillation.
+    pairs = [pair for x in (values, -values) for pair in pulse_pair(x, level[first:], floor)]
+    for _, a, middle, b, margin in sorted(pairs, reverse=True):
+        energy = cycle_energy(samples, frame + first + a, values[a:b + 1])
+        if energy is None:
+            continue
+        error, power = energy
+        if np.any(error >= .02 * power):
+            continue
+
+        def peak(t):
+            left, center, right = values[t - 1:t + 2]
+            return t + .5 * (right - left) / (2 * center - left - right)
+
+        hz = 100 / (peak(b) - peak(a))
+        if refine:
+            start = max(0, a - margin)
+            refine_motion(samples, frame + first + start, values[start:b + margin + 1], midi, .035)
+        depth = 25 * abs(values[a] + values[b] - 2 * values[middle])
+        return round(float(hz), 1), round(depth)
+    return 0, 0
 
 
 def bend_attacks(samples, pitch, level, picks):
@@ -425,6 +492,8 @@ def track(samples, notes, pitch):
         envelope = level[start:start + len(curve)]
         bend, vibrato, depth = expression(curve, midi, envelope)
         midi, bend, top = quick_bend(samples, pitch, start, curve, envelope, midi, string, bend)
+        if not vibrato:
+            vibrato, depth = short_vibrato(samples, start, curve, envelope, midi, refine=top is None)
         if top is not None:
             bend = refine_bend(samples, start, curve, envelope, midi, bend)
         values = tuple(round(float(m), 3) if np.isfinite(m) else None for m in curve)

@@ -70,13 +70,11 @@ function quickBend(samples,pitch,frame,note,level,first,tuning){
   return frame+first+top;
 }
 
-const bendTaper=array(320,i=>.5-.5*Math.cos(2*Math.PI*i/319));
-function refineBend(samples,frame,note,level,first){
-  const v=note.curve.slice(first,first+40);
-  let moving=false;
+const motionTaper=array(320,i=>.5-.5*Math.cos(2*Math.PI*i/319));
+function refineMotion(samples,frame,note,first,stop,threshold){
+  const v=note.curve.slice(first,stop);
   for(let i=2;i<v.length-2;i++){
-    if(![-2,-1,1,2].some(d=>Math.abs(v[i]-v[i+d])>.10))continue;
-    moving=true;
+    if(![-2,-1,1,2].some(d=>Math.abs(v[i]-v[i+d])>threshold))continue;
     let cross=0,square=0,power=0,residual=0;
     for(let j=-160;j<160;j++){
       const k=j<0?i-1:i;
@@ -86,7 +84,7 @@ function refineBend(samples,frame,note,level,first){
       const l=Math.floor(left),r=Math.floor(right);
       const a=samples[l+1]-samples[l],b=samples[r+1]-samples[r];
       const x=samples[l]+a*(left-l),y=samples[r]+b*(right-r);
-      const error=x-y,derivative=(a+b)*half*(Math.LN2/12),w=bendTaper[j+160];
+      const error=x-y,derivative=(a+b)*half*(Math.LN2/12),w=motionTaper[j+160];
       cross+=w*error*derivative;
       square+=w*derivative*derivative;
       power+=w*(x*x+y*y);
@@ -95,7 +93,10 @@ function refineBend(samples,frame,note,level,first){
     const change=-cross/Math.max(1e-9,square);
     if(residual<.018*power&&Math.abs(change)<.3&&Math.abs(v[i]+change-note.midi)<=4)note.curve[first+i]+=change;
   }
-  if(!moving)return;
+}
+
+function refineBend(samples,frame,note,level,first){
+  refineMotion(samples,frame,note,first,first+40,.10);
   const values=note.curve.slice(first,first+40);
   const floor=.08*level.subarray(0,note.curve.length).reduce((a,b)=>Math.max(a,b),0);
   const strong=i=>level[first+i]>floor;
@@ -103,6 +104,56 @@ function refineBend(samples,frame,note,level,first){
   if(peak>=0&&values.some((p,i)=>i>peak&&strong(i)&&p<values[peak]-.35)){
     const height=Math.round(100*(values[peak]-quantile(values.slice(0,3),.5)));
     if(height>=68&&height<=375&&Math.abs(height-note.bend)<35)note.bend=height;
+  }
+}
+
+function pulsePairs(x,level,floor){
+  const peaks=[],pairs=[];
+  for(let i=1;i<x.length-1;i++)if(x[i]>x[i-1]&&x[i]>=x[i+1])peaks.push(i);
+  function lowest(start,stop){
+    let k=start;
+    for(let i=start+1;i<stop;i++)if(x[i]<x[k])k=i;
+    return k;
+  }
+  function spread(u,v){
+    let power=0;
+    for(let i=u+1;i<=v;i++)power+=(x[i]-x[i-1])**2;
+    return (x[u]-x[v])**2>=.6*(v-u)*power;
+  }
+  for(let j=0;j<peaks.length;j++){
+    const a=peaks[j];
+    if(a<2||level[a]<floor)continue;
+    for(let k=j+1;k<peaks.length;k++){
+      const b=peaks[k],period=b-a;
+      if(period>33)break;
+      if(period<11)continue;
+      const middle=lowest(a+1,b),left=x[a]-x[middle],right=x[b]-x[middle],swing=left+right;
+      if(Math.min(left,right)<.12||Math.max(left,right)>1.3||swing<.31)continue;
+      if(Math.min(middle-a,b-middle)<.3*period||level.subarray(a,b+1).some(v=>v<floor))continue;
+      const margin=Math.round(.75*period),i=lowest(Math.max(0,a-margin),a);
+      const stop=lowest(b+1,Math.min(x.length,b+margin+1)),side=Math.min(x[a]-x[i],x[b]-x[stop]);
+      if(Math.min(a-i,stop-b)<.15*period||side<Math.max(.04,.1*swing))continue;
+      if(spread(a,middle)&&spread(middle,b))pairs.push({score:side+swing,a,middle,b,margin});
+    }
+  }
+  return pairs;
+}
+
+function shortVibrato(samples,frame,note,level,first,refine){
+  const v=note.curve.slice(first);
+  if(v.length<19)return;
+  const energy=level.subarray(first,note.curve.length);
+  const floor=.08*level.subarray(0,note.curve.length).reduce((a,b)=>Math.max(a,b),0);
+  const pairs=pulsePairs(v,energy,floor).concat(pulsePairs(v.map(x=>-x),energy,floor));
+  const peak=i=>i+.5*(v[i+1]-v[i-1])/(2*v[i]-v[i-1]-v[i+1]);
+  pairs.sort((x,y)=>y.score-x.score||y.a-x.a||y.middle-x.middle||y.b-x.b);
+  for(const {a,middle,b,margin} of pairs){
+    const blocks=cycleEnergy(samples,frame+first+a,v.slice(a,b+1));
+    if(!blocks||blocks.some(({error,energy})=>error>=.02*energy))continue;
+    note.vibrato=Math.round(1000/(peak(b)-peak(a)))/10;
+    if(refine)refineMotion(samples,frame,note,first+Math.max(0,a-margin),first+b+margin+1,.035);
+    note.depth=Math.round(25*Math.abs(note.curve[first+a]+note.curve[first+b]-2*note.curve[first+middle]));
+    break;
   }
 }
 
@@ -362,6 +413,7 @@ function trackLead(samples,notes,pitch,tuning){
     const note={t:frame/100,midi,string,curve,end};
     leadExpression(note,energy,first,fft);
     const top=quickBend(samples,pitch,frame,note,energy,first,tuning);
+    if(!note.vibrato)shortVibrato(samples,frame,note,energy,first,top==null);
     if(top!=null)refineBend(samples,frame,note,energy,first);
     note.curve=curve.map(m=>m==null?null:Math.round(m*1000)/1000);
     result.push(note);
