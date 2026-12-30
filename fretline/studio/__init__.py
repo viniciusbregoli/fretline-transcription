@@ -16,15 +16,21 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
-def package(network):
+def parameters(network):
     layers, layout = unpack(network)
     if any(len(bias) % 8 for _, bias in layers):
         raise ValueError("The browser model needs groups of eight output channels")
-    model = dict(harmonics=layout.partials.ravel().tolist(), frequencies=FREQUENCIES.tolist(),
-                 position=POSITION.tolist(), openStrings=OPEN.tolist(), threshold=THRESHOLD,
-                 layers=[dict(size=w.shape[0], dilation=d, channels=w.shape[2], width=w.shape[3],
-                              bias=b.tolist(), weights=encode(w.astype("<f4").tobytes()))
-                         for (w, b), d in zip(layers, layout.dilation, strict=True)])
+    return dict(harmonics=layout.partials.ravel().tolist(),
+                layers=[dict(size=w.shape[0], dilation=d, channels=w.shape[2], width=w.shape[3],
+                             bias=b.tolist(), weights=encode(w.astype("<f4").tobytes()))
+                        for (w, b), d in zip(layers, layout.dilation, strict=True)])
+
+
+def package(network):
+    model = dict(frequencies=FREQUENCIES.tolist(), position=POSITION.tolist(), openStrings=OPEN.tolist(),
+                 threshold=THRESHOLD, **parameters(network))
+    if getattr(network, "second", None) is not None:
+        model["second"] = parameters(network.second)
     profiles = getattr(network, "string_profiles", None)
     if profiles is not None:
         model["stringProfiles"] = profiles.tolist()

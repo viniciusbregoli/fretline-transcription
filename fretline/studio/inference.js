@@ -148,6 +148,14 @@ function convolve(input,time,pitches,layer,relu,fast){
 }
 
 function predict(features,model,progress){
+  if(!model.second)return predictOne(features,model,progress);
+  const first=predictOne(features,model,f=>progress(f/2));
+  const second=predictOne(features,{...model,...model.second},f=>progress((1+f)/2));
+  for(let i=0;i<first.length;i++)first[i]=(first[i]+second[i])*.5;
+  return first;
+}
+
+function predictOne(features,model,progress){
   const width=2*model.frequencies.length,frames=features.length/width;
   const fast=accelerator(model),layers=unpack(model),pitches=model.position.length;
   const partials=new Uint16Array(model.harmonics),count=partials.length/pitches;

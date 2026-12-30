@@ -37,6 +37,7 @@ class Network:
     layers: list
     architecture: str = "compact"
     string_profiles: np.ndarray | None = None
+    second: "Network | None" = None
 
 
 def unpack(model):
@@ -46,21 +47,15 @@ def unpack(model):
     return model.layers, LAYOUTS[model.architecture]
 
 
-def load_model(path: Path):
-    with np.load(path, allow_pickle=False) as data:
-        name = str(data.get("architecture", "compact"))
-        if name not in LAYOUTS:
-            raise ValueError(f"Unknown network architecture: {name}")
-        layout = LAYOUTS[name]
-        profiles = data.get("string_profiles")
-        if profiles is not None:
-            if (profiles.ndim != 2 or profiles.shape[0] < 2 or profiles.shape[1] != 6
-                    or profiles.dtype.kind not in "fiu" or not ((profiles > 0) & (profiles < 100)).all()):
-                raise ValueError("Expected two or more string profiles with six positive coefficients each")
-        try:
-            layers = [(data[f"weight{i}"], data[f"bias{i}"]) for i in range(len(layout.kernels))]
-        except KeyError as error:
-            raise ValueError("Missing network layer") from error
+def load_layers(data, prefix=""):
+    name = str(data.get(prefix + "architecture", "compact"))
+    if name not in LAYOUTS:
+        raise ValueError(f"Unknown network architecture: {name}")
+    layout = LAYOUTS[name]
+    try:
+        layers = [(data[f"{prefix}weight{i}"], data[f"{prefix}bias{i}"]) for i in range(len(layout.kernels))]
+    except KeyError as error:
+        raise ValueError("Missing network layer") from error
     channels = layout.partials.shape[1] + 1
     for size, (weight, bias) in zip(layout.kernels, layers, strict=True):
         if bias.ndim != 1 or not len(bias) or weight.shape != (size, size, channels, len(bias)):
@@ -68,7 +63,18 @@ def load_model(path: Path):
         channels = len(bias)
     if channels != 8:
         raise ValueError("Expected attack, sustain and six string scores")
-    return Network(layers, name, profiles)
+    return layers, name
+
+
+def load_model(path: Path):
+    with np.load(path, allow_pickle=False) as data:
+        profiles = data.get("string_profiles")
+        if profiles is not None:
+            if (profiles.ndim != 2 or profiles.shape[0] < 2 or profiles.shape[1] != 6
+                    or profiles.dtype.kind not in "fiu" or not ((profiles > 0) & (profiles < 100)).all()):
+                raise ValueError("Expected two or more string profiles with six positive coefficients each")
+        second = Network(*load_layers(data, "second_")) if "second_architecture" in data else None
+        return Network(*load_layers(data), profiles, second)
 
 
 def predict(features, model):
@@ -96,4 +102,8 @@ def predict(features, model):
                 np.maximum(x, 0, out=x)
         # Keep the overlap for context only. Predictions meet exactly at batch boundaries.
         output[start:stop] = x[start-left:stop-left]
+    if isinstance(model, Network) and model.second is not None:
+        # Combine the evidence before the decoder commits to picks and strings.
+        output += predict(features, model.second)
+        output *= 0.5
     return output
