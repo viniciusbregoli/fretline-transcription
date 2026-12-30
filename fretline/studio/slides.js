@@ -117,14 +117,16 @@ function joinSlides(samples,pitch,level,events,tuning){
   }
 }
 
-function slideNote(pitch,level,stop,event,tuning,fft){
-  const {frame,midi,string,slide:{a,b,distance}}=event;
+function landingNote(pitch,level,stop,event,tuning,fft){
+  const {frame,midi,string}=event;
+  const {a,b,distance=0,cents=0}=event.slide||event.drop;
   const target=midi+distance,energy=level.subarray(b,stop);
   const tail=leadTrace(pitch.subarray(b,stop),energy,{string,midi:target},tuning);
   const held={midi:target,curve:tail?.curve??Array.from(pitch.subarray(b,b+6))};
   leadExpression(held,energy,0,fft);
   const before=Array.from(pitch.subarray(frame,b),(m,i)=>
-    !Number.isFinite(m)||(frame+i<a&&Math.abs(m-midi)>.6)?null:m);
+    !Number.isFinite(m)||(frame+i<a&&Math.abs(m-(midi+cents/100))>.6)?null:m);
   const curve=before.concat(held.curve).map(m=>m==null?null:Math.round(m*1000)/1000);
-  return {t:frame/100,midi,string,curve,slide:distance,bend:0,vibrato:held.vibrato,depth:held.depth};
+  const motion=distance?{slide:distance}:{prebend:cents};
+  return {t:frame/100,midi,string,curve,...motion,bend:0,vibrato:held.vibrato,depth:held.depth};
 }

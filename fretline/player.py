@@ -81,6 +81,8 @@ def analyze(samples, rate, notes):
                                 curve=list(n.curve), bend=n.bend, vibrato=n.vibrato, depth=n.depth))
             if n.slide:
                 attacks[-1]["slide"] = n.slide
+            if n.prebend:
+                attacks[-1]["prebend"] = n.prebend
             continue
         start = round(n.time / hop)
         if independent:

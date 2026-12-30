@@ -200,7 +200,7 @@ function movingVotes(mono,note,window,sample,grids){
 
 function checkLeadStrings(mono,notes,tuning,model){
   if(!model?.profile&&!model?.stringProfiles)return;
-  const moving=notes.filter(n=>!n.slide&&(n.bend||(model.profile&&n.vibrato)));
+  const moving=notes.filter(n=>!n.slide&&(n.bend||n.prebend||(model.profile&&n.vibrato)));
   if(!moving.length)return;
   let grids=[model.profile],weights=[1],stride=1;
   if(!model.profile){

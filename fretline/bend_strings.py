@@ -50,7 +50,7 @@ def check_strings(samples, notes, profile, examples):
     if profile is None and examples is None:
         return notes
     # Sliding changes the sounding length. The tension adjustment here assumes a fixed fret.
-    moving = [i for i, n in enumerate(notes) if not n.slide and (n.bend or (profile is not None and n.vibrato))]
+    moving = [i for i, n in enumerate(notes) if not n.slide and (n.bend or n.prebend or (profile is not None and n.vibrato))]
     if not moving:
         return notes
     if profile is not None:

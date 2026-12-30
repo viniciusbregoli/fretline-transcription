@@ -405,10 +405,11 @@ function trackLead(samples,notes,pitch,tuning,model){
   }
   const events=leadAttacks(samples,notes,pitch,level,tuning),result=[];
   joinSlides(samples,pitch,level,events,tuning);
+  joinReleases(pitch,level,events,tuning);
   for(let i=0;i<events.length;i++){
     const {frame,string}=events[i],stop=events[i+1]?.frame??pitch.length;
-    if(events[i].slide){
-      const note=slideNote(pitch,level,stop,events[i],tuning,fft);
+    if(events[i].slide||events[i].drop){
+      const note=landingNote(pitch,level,stop,events[i],tuning,fft);
       note.end=Math.min(samples.length/sampleRate,(frame+note.curve.length)/100);
       result.push(note);continue;
     }

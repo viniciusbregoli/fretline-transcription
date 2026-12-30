@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import slides
+from . import prebend, slides
 from .audio import continues_note
 from .bend_strings import check_strings
 from .curves import HOP
@@ -22,6 +22,7 @@ class LeadNote(TimedNote):
     vibrato: float
     depth: int
     slide: int = 0
+    prebend: int = 0
 
 
 def attacks(notes, pitch, level):
@@ -485,23 +486,26 @@ def track(samples, notes, pitch, *, profile=None, examples=None):
                 continue
         events.append((start, midi, string))
     events, changes = slides.join(samples, pitch, level, events)
+    events, releases = prebend.join(pitch, level, events, changes)
     result = []
     for i, (start, midi, string) in enumerate(events):
         stop = events[i + 1][0] if i + 1 < len(events) else len(pitch)
-        if start in changes:
-            move = changes[start]
-            target = midi + move.frets
+        if start in changes or start in releases:
+            move = changes.get(start) or releases[start]
+            slide = changes[start].frets if start in changes else 0
+            raised = releases[start].cents if start in releases else 0
+            target = midi + slide
             tail = trace(pitch[move.land:stop], level[move.land:stop], target, string)
             # Keep the arrival even if its volume drops too quickly to track a tail.
             held = tail[1] if tail else pitch[move.land:move.land + 6]
             before = pitch[start:move.land].astype(float)
             onset = before[:move.leave - start]
-            onset[abs(onset - midi) > .6] = np.nan
+            onset[abs(onset - (midi + raised / 100)) > .6] = np.nan
             contour = np.r_[before, held]
             values = tuple(round(float(m), 3) if np.isfinite(m) else None for m in contour)
             end = min(len(samples) / RATE, (start + len(values)) / 100)
             _, rate, depth = expression(held, target, level[move.land:move.land + len(held)])
-            result.append(LeadNote(start / 100, midi, string, end, values, 0, rate, depth, move.frets))
+            result.append(LeadNote(start / 100, midi, string, end, values, 0, rate, depth, slide, raised))
             continue
         measured = trace(pitch[start:stop], level[start:stop], midi, string)
         if measured is None:
