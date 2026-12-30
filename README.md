@@ -8,6 +8,8 @@ For a first listen, try the [five-study library](docs/library.md). Press **0** t
 
 Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
+Press **.** to [move a note, change its fret or remove it](docs/note-editing.md). Press **+** to add a missed pick. Inside the editor, **P** previews the phrase and **R** plays the recording over the same interval. **Enter** applies the edit.
+
 For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows the pitch through a bend and release and estimates vibrato rate and depth. Leave it off when strings ring together.
 
 For a bend or vibrato against a second ringing string, press **U** for [double stops](docs/double-stops.md). When the studio finds a pair, press **Y** to loop it at half speed and **4** or **5** to hear each string of the rendered tab on its own. Use the default mode for chords.
@@ -150,8 +152,9 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 | R | Switch between parts or between two tabs of the same performance |
 | V, 4 | Play both parts or hear only the other guitar in a two-part recording |
 | E, then 1 through 6 | Choose a playable string for the current pitch |
-| Cmd+Z, Cmd+Shift+Z | Undo or redo a string change |
-| Cmd+S | Download a new player with the current fingering |
+| . and + | Edit the current note or insert a new one in a neural player |
+| Cmd+Z, Cmd+Shift+Z | Undo or redo an edit |
+| Cmd+S | Download a new player with the current tab |
 | M, T, C | Save MIDI, tab CSV or neural pitch CSV |
 | Cmd+K, Ctrl+K, ? | Search commands and pitch motion markers |
 | Esc | Close commands or stop and clear the loop |
