@@ -52,6 +52,37 @@ For a check on other instruments, the [single-note benchmark](#other-guitars) be
 
 On [198 IDMT phrases](idmt.md), six open notes per guitar raised tab F1 from 63.41% to 71.06%. The recording of the open strings was separate from each performance.
 
+## Which string bent
+
+In [lead mode](lead.md) the first 128 ms of a bend can cover several pitches. The overtones spread across the spectrum, making it hard to compare them to a steady open note. Fretline resamples the moving note at the fretted pitch for measurement. A rise in pitch at the same fret also increases tension. For a rise of `d` semitones the comparison scales the expected stretch by `2^(-d/6)`.
+
+The check uses up to nine overlapping windows 40 ms apart. It needs at least two. With a measured profile it checks bends and vibrato. With a set of example instruments it checks bends only, using agreement across the whole line to weight each instrument. The previous fingering stays unless a fretted alternative scores more than 0.15 higher on a scale from zero to one. Among strings within 0.04 of the best score, the tracker takes the fret closest to its first choice. The pitch curve, pick and release stay unchanged.
+
+On the 198 IDMT phrases the lead tracker matched 116 of 162 labeled bends at the right starting pitch within 50 ms. These are string matches among those 116 bends before and after the check, using the electric ensemble at `8eff633` and `db6215b`. These recordings informed the decision rule.
+
+| Input | All 116 | Repeated D4 in Lick11, 80 | Other 36 | Tab F1 on all 63 phrases with motion labels |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic | 91 to 111 | 65 to 80 | 26 to 31 | 65.65% to 67.30% |
+| Six open notes | 81 to 113 | 51 to 79 | 30 to 34 | 71.26% to 73.98% |
+
+The repeated D4 dominates the total. One common correction moved it from B-string fret 3 to G-string fret 7. A separate exercise illustrates the remaining ambiguity. On the seven detected bends in the G-string bending runs, automatic estimates still placed all seven on D. Six open notes gave the right string for all seven.
+
+Run the [IDMT benchmark](idmt.md) twice and compare `phrases_lead.counts.bend_tabs` and `phrases_moving_lead.tab_f1`. For a separate check with the Guitar-TECHS P1 and P2 technique and chromatic archives, run the following command.
+
+```sh
+uv run --no-project --python 3.12 --with numpy --with scipy --with mido python -m fretline.electric_benchmark --bends --model runs/ensemble-electric.npz
+```
+
+The command reads the microphone and direct paths of each bending exercise. It compares a detected bend to a same-pitch pickup event within 50 ms. The two signal paths share the performance. A pickup can turn one bend into several MIDI notes, so this measures string agreement on matched picks only. The players' chromatic recordings also contributed to the electric model.
+
+| Pickup matches | Automatic | Six open notes |
+| --- | ---: | ---: |
+| P1, 105 | 46 to 61 | 45 to 54 |
+| P2, 38 | 26 to 30 | 27 to 31 |
+| Both, 143 | 72 to 91 | 72 to 85 |
+
+Of 172 markers, 29 had no matching pickup onset and pitch. Automatic mode gained 20 correct strings and lost one on the P1 direct path. Calibrated mode gained 13 with no losses. The six open notes came from the first two seconds of each open pluck on the same signal path.
+
 ## How it works
 
 Fretline looks for the first 16 partials in a 128 ms window and interpolates peaks in the log spectrum. Subtracting the detuning of two partials cancels a common tuning offset. The model approximates that difference in cents as
