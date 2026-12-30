@@ -6,6 +6,9 @@ import json
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
+import numpy as np
+
+from .calibrate import calibrate
 from .idmt_benchmark import audio
 from .lead import transcribe
 from .network import load_model
@@ -53,17 +56,34 @@ def counts(technique, string, notes):
     )
 
 
-def evaluate(archive, model, *, pickup="couple", mic="DI", kinds=KINDS):
+def open_strings(archive, pickup, mic):
+    # The -02 take at the beginning of each staccato run is the open string.
+    clips = [(s, name) for name, _, s in recordings(archive, pickup, mic, ("staccato",))
+             if name.split("_")[-3].endswith("-02")]
+    if len(clips) != 6 or len(dict(clips)) != 6:
+        raise ValueError("Expected six open staccato plucks")
+    silence = np.zeros(RATE // 5, dtype=np.float32)
+    take = np.concatenate([np.r_[audio(archive, name), silence] for _, name in sorted(clips, reverse=True)])
+    return take, {name for _, name in clips}
+
+
+def evaluate(archive, model, *, pickup="couple", mic="DI", kinds=KINDS, calibrated=False):
+    profile, exclude = None, set()
+    if calibrated:
+        take, exclude = open_strings(archive, pickup, mic)
+        profile = calibrate(take, RATE)
     classes = defaultdict(Counter)
     total = Counter()
     for name, technique, string in recordings(archive, pickup, mic, kinds):
-        notes = transcribe(audio(archive, name), RATE, model)
+        if name in exclude:
+            continue
+        notes = transcribe(audio(archive, name), RATE, model, profile=profile)
         result = counts(technique, string, notes)
         classes[technique].update(result)
         total.update(result)
     if not total:
         raise ValueError("No matching clips in EG-IPT archive")
-    result = dict(pickup=pickup, mic=mic, counts=total, classes=dict(sorted(classes.items())))
+    result = dict(pickup=pickup, mic=mic, calibrated=calibrated, counts=total, classes=dict(sorted(classes.items())))
     for key in ("slide", "prebend"):
         n = total[key + "_reference"] + total[key + "_predicted"]
         result[key + "_f1"] = 2 * total[key + "_matches"] / n if n else None
@@ -77,9 +97,11 @@ def main():
     parser.add_argument("--pickup", choices=("couple", "bridge", "neck"), default="couple")
     parser.add_argument("--mic", choices=("DI", "dyn", "cond", "rib", "bucket", "room"), default="DI")
     parser.add_argument("--kinds", choices=KINDS, nargs="+", default=KINDS)
+    parser.add_argument("--calibrated", action="store_true", help="Use six separate open staccato plucks")
     args = parser.parse_args()
     with ZipFile(args.archive) as archive:
-        result = evaluate(archive, load_model(args.model), pickup=args.pickup, mic=args.mic, kinds=args.kinds)
+        result = evaluate(archive, load_model(args.model), pickup=args.pickup, mic=args.mic, kinds=args.kinds,
+                          calibrated=args.calibrated)
     print(json.dumps(result, indent=2, allow_nan=False))
 
 
