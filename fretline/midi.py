@@ -14,6 +14,11 @@ def variable_length(value):
     return bytes(reversed(data))
 
 
+def pitch_wheel(channel, offset, span):
+    wheel = min(16383, max(0, round(8192 + offset * 8192 / span)))
+    return bytes([0xe0 + channel, wheel & 127, wheel >> 7])
+
+
 def performance(data):
     """Use 500 ticks per quarter at 120 BPM for millisecond timing."""
     notes = data["notes"]
@@ -38,14 +43,18 @@ def performance(data):
             raise ValueError("The note ends before its attack")
         channel = note["string"] - 1 if independent else 0
         midi = note["midi"]
+        if note.get("prebend"):
+            # Set the wheel before note-on or the attack starts on the unbent fret.
+            raised = next((m - midi for m in note["curve"][1:9] if m is not None and abs(m - midi) <= 4),
+                          note["prebend"] / 100)
+            events.append((round(1000 * start), pitch_wheel(channel, raised, spans[channel])))
         events.append((round(1000 * start), bytes([0x90 + channel, midi, note.get("velocity", 92)])))
         first = round(start / hop)
         for frame in range(first + 2, round(end / hop) - 1):
             pitch = note["curve"][frame - first] if independent else data["pitch"][frame]
             if pitch is None or abs(pitch - midi) > (12 if note.get("slide") else 4):
                 continue
-            wheel = min(16383, round(8192 + (pitch - midi) * 8192 / spans[channel]))
-            events.append((round(1000 * frame * hop), bytes([0xe0 + channel, wheel & 127, wheel >> 7])))
+            events.append((round(1000 * frame * hop), pitch_wheel(channel, pitch - midi, spans[channel])))
         events.append((round(1000 * end), bytes([0x80 + channel, midi, 0])))
         events.append((round(1000 * end), bytes([0xe0 + channel, 0, 64])))
 

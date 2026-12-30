@@ -1,14 +1,14 @@
 const bank=JSON.parse($("soundbank").textContent);
 let useSamples=Boolean(bank),plucks=null,previewNote=null,soloString=null;
 
-function electricNote(samples,rate,start,stop,n,curve,span){
+function electricNote(samples,rate,start,stop,n,curve,span,initial=n.midi){
   if(!plucks)plucks=new Int16Array(Uint8Array.from(atob(bank.waves),c=>c.charCodeAt(0)).buffer);
   const {attack,period}=bank;
   const base=((6-n.string)*bank.frets+n.fret)*(attack+period);
   const stride=bank.rate/rate;
   const cycleStep=period*hz(n.midi)/bank.rate;
   const decay=1.4/Math.max(.7,(stop-start)/rate-attack/bank.rate);
-  let position=0,ratio=1;
+  let position=0,ratio=2**((initial-n.midi)/12);
   // Interpolate playback speed between consecutive pitch measurements. The
   // integrated position keeps the phase continuous during a bend or release.
   for(let frame=0,k=start;k<stop;frame++){
@@ -62,15 +62,16 @@ function renderTab(list,from,until,expressive=true,string=null,preview=null){
     const first=Math.round(n.t/hop);
     const curve=expressive?(preview??n.curve??pitch.slice(first,Math.round(release/hop))):null;
     const span=preview||n.slide?12:4;
+    const initial=curve&&(n.prebend||preview)?raisedAttack(n,curve):n.midi;
     const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((release-from)*rate));
     if(useSamples){
-      electricNote(samples,rate,start,stop,n,curve,span);
+      electricNote(samples,rate,start,stop,n,curve,span,initial);
       if(n.levels?.length)followLevel(samples,rate,start,stop,n.levels);
       return;
     }
     // Long releases and vibrato need to remain audible in both listening modes.
     const decay=Math.min(2.9,3.2/Math.max(.01,release-n.t));
-    let phase=0,f=hz(n.midi);
+    let phase=0,f=hz(initial);
     for(let k=start;k<stop;k++){
       const t=(k-start)/rate,frame=(from+k/rate)/hop;
       if(curve&&k%16===0){
