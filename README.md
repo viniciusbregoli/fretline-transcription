@@ -49,6 +49,33 @@ Add `--pitch` for a curve relative to the revised notes. The model expects the f
 
 The model drops 87 pitch matches while removing 1,606 unmatched predictions. It recovers 309 more correct tabs. Both classifiers used only players 00 through 03 for fitting. We compared classifier families, tree settings, acceptance thresholds and movement weights on player 04. Treat these numbers as development results. The detector can still miss quiet notes, merge legato passages and assign a plausible alternative string.
 
+## Practice player
+
+After fitting the phrase model, export a self-contained HTML file. Open it in a browser. The file embeds the recording, so keep it private if the original audio is private. Each command expects a new output path.
+
+```sh
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline.player my-solo.wav --output runs/solo.html
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline.player --guitarset 04_BN3-119-G --title "Bossa nova in G" --output runs/bossa.html
+```
+
+Try the last vibrato marker in the GuitarSet example. It loops the phrase near 30 seconds and switches the plot to cents relative to the detected note. Compare the recording with fixed-pitch tab and tab with pitch motion. Both synthesized takes use the same pluck sound. The latter follows measured pitch up to four semitones from each note.
+
+| Key | Action |
+| --- | --- |
+| Space, J, K | Play or pause, previous note, next note |
+| Left, Right, Home, End | Seek by one second or jump to either end |
+| 1, 2, 3 | Recording, tab, tab with pitch motion |
+| A, B, L | Set loop start, set end and repeat, toggle loop |
+| S, P | Cycle playback speed, toggle pitch and cents |
+| D | Jump to the next disagreement in a GuitarSet recording |
+| M, T | Save MIDI with pitch changes or tab CSV |
+| Cmd+K, Ctrl+K, ? | Search commands and pitch motion markers |
+| Esc | Close commands or stop and clear the loop |
+
+The mint marker shows the prediction. In GuitarSet mode an amber ring marks a different annotated position for the same pitch. The player pairs each detected note with the earliest unused annotation at that pitch within 50 ms. This comparison starts from predictions, so missed notes have no marker. Reference annotations never enter the decoder.
+
+Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. The MIDI file uses a four-semitone pitch wheel range and sustains each note to the following attack or the end of the file. Rests and overlapping strings are approximate.
+
 ## Continuous pitch
 
 ```sh
