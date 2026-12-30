@@ -10,6 +10,7 @@ import numpy as np
 
 from fretline.audio import Note, candidates, detect, features, fit, lowest, predict, read_audio, transcribe
 from fretline.benchmark import annotations, evaluate, matches, train
+from fretline.fingering import assign_frets
 
 RATE = 16000
 
@@ -73,6 +74,37 @@ class AudioTests(unittest.TestCase):
         self.assertEqual((note.midi, note.string, note.fret), (57, 4, 7))
 
 
+class FingeringTests(unittest.TestCase):
+    def test_later_notes_change_an_ambiguous_first_position(self):
+        events = [(0.1, 64), (0.2, 86)]
+        scores = np.zeros((2, 6))
+        scores[0, 1] = 0.1
+        self.assertEqual(assign_frets(events[:1], scores[:1]), [Note(0.1, 64, 2)])
+        self.assertEqual(assign_frets(events, scores), [Note(0.1, 64, 5), Note(0.2, 86, 1)])
+
+    def test_acoustic_evidence_can_favor_an_open_string(self):
+        events = [(0.1, 64)]
+        scores = np.array([[1., 0., 0., 0., 0., 0.]])
+        self.assertEqual(assign_frets(events, scores, 0), [Note(0.1, 64, 2)])
+        self.assertEqual(assign_frets(events, scores), [Note(0.1, 64, 1)])
+
+    def test_only_playable_positions_are_returned(self):
+        scores = np.zeros((2, 6))
+        scores[0, 0] = scores[1, 5] = 100
+        notes = assign_frets([(0, 40), (1, 86)], scores)
+        self.assertEqual([(n.string, n.fret) for n in notes], [(6, 0), (1, 22)])
+        self.assertEqual(assign_frets([], np.empty((0, 6))), [])
+
+    def test_invalid_inputs(self):
+        with self.assertRaises(ValueError):
+            assign_frets([(0, 87)], np.zeros((1, 6)))
+        with self.assertRaises(ValueError):
+            assign_frets([(0, 64), (1, 65)], np.zeros((1, 6)))
+        for weight in [-1, np.nan, np.inf]:
+            with self.assertRaises(ValueError):
+                assign_frets([(0, 64)], np.zeros((1, 6)), weight)
+
+
 class BenchmarkTests(unittest.TestCase):
     def test_string_order_rounding_and_range(self):
         data = {"annotations": [track("5", 64.2, 1), track(0, 40), track(0, 70), {"namespace": "chord"}]}
@@ -104,3 +136,10 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(result["counts"]["learned"], 0)
             self.assertEqual(result["counts"]["pitch_only"], 0)
             self.assertEqual(result["counts"]["lowest"], 1)
+            self.assertEqual(result["acoustic_tab_f1"], 0.0)
+            self.assertEqual(result["hand_tab_f1"], 1.0)
+            known = result["known_pitch_and_onset"]
+            self.assertEqual(known["hand_accuracy"], 1.0)
+            self.assertEqual(known["combined_accuracy"], 0.0)
+            hand_only = evaluate(root, "04", weights, pitch_only, acoustic_weight=0)
+            self.assertEqual(hand_only["tab_f1"], result["hand_tab_f1"])
