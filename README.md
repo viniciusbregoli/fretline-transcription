@@ -28,6 +28,27 @@ uv run --no-project --python 3.12 --with-requirements requirements.txt python -m
 
 The tests use short synthetic signals and an in-memory recording written into temporary archives. They can run before downloading GuitarSet.
 
+## Rescore attacks with the pitch curve
+
+The optional phrase model uses the continuous pitch estimates before and after each candidate attack. The first forest decides which pitch to keep, if any. It sees the original pitch and alternatives from the following 20 to 90 ms. The second forest scores strings from the harmonic features. The hand search uses these probabilities with a weight of 0.75.
+
+Train once using scikit-learn, then evaluate or transcribe using NumPy alone. The training command writes the decision trees as arrays in `runs/phrase.npz`. It checks the exported predictions against scikit-learn before saving.
+
+```sh
+uv run --no-project --python 3.12 --with scikit-learn==1.10.0 python -m fretline.phrase_benchmark --train
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline.phrase_benchmark
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline my-solo.wav --phrase-model runs/phrase.npz > runs/phrase.csv
+```
+
+Add `--pitch` for a curve relative to the revised notes. The model expects the full set of candidate attacks so it cannot be combined with `--suppress-retriggers`.
+
+| Player 04, 2,584 reference notes | Predicted | Pitch matches | Tab matches | Note F1 | Tab F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ridge and hand search | 3,978 | 2,148 | 1,400 | 65.47% | 42.67% |
+| Phrase model and hand search | 2,285 | 2,061 | 1,709 | 84.66% | 70.20% |
+
+The model drops 87 pitch matches while removing 1,606 unmatched predictions. It recovers 309 more correct tabs. Both classifiers used only players 00 through 03 for fitting. We compared classifier families, tree settings, acceptance thresholds and movement weights on player 04. Treat these numbers as development results. The detector can still miss quiet notes, merge legato passages and assign a plausible alternative string.
+
 ## Continuous pitch
 
 ```sh
