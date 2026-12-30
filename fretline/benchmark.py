@@ -3,14 +3,14 @@
 import argparse
 import io
 import json
-import runpy
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
 
-from .audio import Note, features, fit, lowest, predict, read_audio, transcribe
+from .audio import best_string, detect, features, fit, lowest, predict, read_audio, score_notes
+from .fingering import ACOUSTIC_WEIGHT, Note, assign_frets
 
 
 def annotations(data):
@@ -70,36 +70,47 @@ def matches(truth, estimates, *, tab=False):
     return hits
 
 
-def evaluate(root, player, weights, pitch_only, assign_frets=None):
+def evaluate(root, player, weights, pitch_only, acoustic_weight=ACOUSTIC_WEIGHT):
     totals = Counter()
     for _, samples, rate, truth in recordings(root, {player}):
-        estimated = transcribe(samples, rate, weights)
-        totals.update(tracks=1, reference=len(truth), predicted=len(estimated),
-                      pitches=matches(truth, estimated), tabs=matches(truth, estimated, tab=True))
-        if assign_frets:
-            path = assign_frets([{"midi": n.midi} for n in truth])
-            totals["urdr"] += sum(n.string == pos["string"] for n, pos in zip(truth, path, strict=True))
+        events = detect(samples, rate)
+        scores = score_notes(samples, rate, events, weights)
+        acoustic = [Note(t, midi, best_string(midi, row)) for (t, midi), row in zip(events, scores, strict=True)]
+        hand = assign_frets(events, scores, 0)
+        combined = assign_frets(events, scores, acoustic_weight)
+        totals.update(tracks=1, reference=len(truth), predicted=len(events),
+                      pitches=matches(truth, combined), tabs=matches(truth, combined, tab=True),
+                      acoustic_tabs=matches(truth, acoustic, tab=True), hand_tabs=matches(truth, hand, tab=True))
+
+        known = [(n.time, n.midi) for n in truth]
+        rows = []
         for n in truth:
             x = features(samples, rate, n.time, n.midi)
+            rows.append(x @ weights)
             totals["lowest"] += int(lowest(n.midi) == n.string)
             totals["pitch_only"] += int(predict(n.midi, x[:3], pitch_only) == n.string)
-            totals["learned"] += int(predict(n.midi, x, weights) == n.string)
+            totals["learned"] += int(best_string(n.midi, rows[-1]) == n.string)
+        for key, weight in [("hand", 0), ("combined", acoustic_weight)]:
+            path = assign_frets(known, np.asarray(rows), weight)
+            totals[key] += sum(a.string == b.string for a, b in zip(truth, path, strict=True))
     if not totals["reference"]:
         raise ValueError("No evaluation notes found")
     denom = totals["reference"] + totals["predicted"]
-    result = {
+    return {
         "player": player, "counts": dict(totals),
+        "acoustic_weight": acoustic_weight,
         "note_f1": 2 * totals["pitches"] / denom,
         "tab_f1": 2 * totals["tabs"] / denom,
+        "acoustic_tab_f1": 2 * totals["acoustic_tabs"] / denom,
+        "hand_tab_f1": 2 * totals["hand_tabs"] / denom,
         "known_pitch_and_onset": {
             "lowest_fret_accuracy": totals["lowest"] / totals["reference"],
             "pitch_only_accuracy": totals["pitch_only"] / totals["reference"],
             "learned_accuracy": totals["learned"] / totals["reference"],
+            "hand_accuracy": totals["hand"] / totals["reference"],
+            "combined_accuracy": totals["combined"] / totals["reference"],
         },
     }
-    if assign_frets:
-        result["known_pitch_and_onset"]["urdr_accuracy"] = totals["urdr"] / totals["reference"]
-    return result
 
 
 def main():
@@ -107,14 +118,13 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--player", choices=["04", "05"], default="04")
     parser.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
-    parser.add_argument("--urdr-tab", type=Path, help="Run a trusted local Urdr engine/tab.py for comparison")
+    parser.add_argument("--acoustic-weight", type=float, default=ACOUSTIC_WEIGHT)
     args = parser.parse_args()
-    assign = runpy.run_path(str(args.urdr_tab))["assign_frets"] if args.urdr_tab else None
     weights, pitch_only = train(args.data)
     args.model.parent.mkdir(exist_ok=True, parents=True)
     with args.model.open("wb") as output:
         np.save(output, weights)
-    print(json.dumps(evaluate(args.data, args.player, weights, pitch_only, assign), indent=2))
+    print(json.dumps(evaluate(args.data, args.player, weights, pitch_only, args.acoustic_weight), indent=2))
 
 
 if __name__ == "__main__":

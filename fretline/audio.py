@@ -1,23 +1,12 @@
 """Estimate a melody from audio, then rank playable strings for each note."""
 
 import wave
-from dataclasses import dataclass
 
 import numpy as np
 
-OPEN = np.array([64, 59, 55, 50, 45, 40])
+from .fingering import OPEN, Note, assign_frets
+
 PITCHES = np.arange(40, 87)
-
-
-@dataclass(frozen=True)
-class Note:
-    time: float
-    midi: int
-    string: int
-
-    @property
-    def fret(self):
-        return self.midi - int(OPEN[self.string - 1])
 
 
 def read_audio(source):
@@ -109,14 +98,19 @@ def fit(features, strings):
     return np.linalg.solve(x.T @ x + np.eye(x.shape[1]), x.T @ y)
 
 
-def predict(midi, features, weights):
+def best_string(midi, scores):
     options = candidates(midi)
-    scores = features @ weights
     return int(options[np.argmax(scores[options - 1])])
 
 
+def predict(midi, features, weights):
+    return best_string(midi, features @ weights)
+
+
+def score_notes(samples, rate, events, weights):
+    return np.array([features(samples, rate, t, midi) @ weights for t, midi in events]).reshape(-1, 6)
+
+
 def transcribe(samples, rate, weights):
-    return [
-        Note(time, midi, predict(midi, features(samples, rate, time, midi), weights))
-        for time, midi in detect(samples, rate)
-    ]
+    events = detect(samples, rate)
+    return assign_frets(events, score_notes(samples, rate, events, weights))
