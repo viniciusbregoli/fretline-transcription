@@ -56,6 +56,16 @@ def excerpts(root, model, selection=EXCERPTS):
     return np.concatenate(parts), result
 
 
+def study(root, model, *, bank=None):
+    samples, notes = excerpts(root, model)
+    data = player.recording_data(samples, RATE, notes, "Bends and vibrato")
+    data["source"] = "Guitar-TECHS · Electric guitar"
+    data["credit"] = "Excerpts cut and leveled from the P1 and P2 amplifier recordings"
+    if not bank or SOURCE not in bank["credit"]:
+        data["credit"] += " · " + SOURCE
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--techs", type=Path, default=Path("data/techs"))
@@ -65,12 +75,7 @@ def main():
     args = parser.parse_args()
     model = load_model(args.model)
     bank = load_bank(args.samples) if args.samples else None
-    samples, notes = excerpts(args.techs, model)
-    data = player.recording_data(samples, RATE, notes, "Bends and vibrato")
-    data["source"] = "Guitar-TECHS · Electric guitar"
-    data["credit"] = "Excerpts cut and leveled from the P1 and P2 amplifier recordings"
-    if not bank or SOURCE not in bank["credit"]:
-        data["credit"] += " · " + SOURCE
+    data = study(args.techs, model, bank=bank)
     document = player.document(data, model, bank=bank)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("x") as output:

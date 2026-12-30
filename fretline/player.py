@@ -152,6 +152,20 @@ def guitarset(root, name, part):
     return samples, rate, reference
 
 
+def guitarset_take(root, name, part, title, model, transcribe, *, calibrated=False, pairs=False):
+    samples, rate, reference = guitarset(root, name, part)
+    notes = transcribe(samples, rate, model)
+    label = "Rhythm" if part == "comp" else "Solo"
+    source = f"GuitarSet v1.1.0 · {name} · {label}"
+    if calibrated:
+        source += " · Calibrated"
+    elif getattr(model, "string_profiles", None) is not None:
+        source += " · Estimated strings"
+    data = recording_data(samples, rate, notes, title, reference, source)
+    data.update(part=label, pairs=pairs)
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     input_file = parser.add_mutually_exclusive_group(required=True)
@@ -198,20 +212,9 @@ def main():
     title = args.title or args.guitarset or args.wav.stem
     if args.guitarset:
         def take(part):
-            samples, rate, reference = guitarset(args.data, args.guitarset, part)
-            if part == "comp" and args.lead:
-                notes = polyphony.transcribe(samples, rate, model, profile=profile)
-            else:
-                notes = transcribe(samples, rate, model)
-            label = "Rhythm" if part == "comp" else "Solo"
-            source = f"GuitarSet v1.1.0 · {args.guitarset} · {label}"
-            if args.profile:
-                source += " · Calibrated"
-            elif getattr(model, "string_profiles", None) is not None:
-                source += " · Estimated strings"
-            data = recording_data(samples, rate, notes, title, reference, source)
-            data.update(part=label, pairs=args.double_stops)
-            return data
+            read = partial(polyphony.transcribe, profile=profile) if part == "comp" and args.lead else transcribe
+            return guitarset_take(args.data, args.guitarset, part, title, model, read,
+                                  calibrated=bool(args.profile), pairs=args.double_stops)
 
         data = take("comp" if args.comp else "solo")
         if args.studio:
