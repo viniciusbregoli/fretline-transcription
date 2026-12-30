@@ -9,7 +9,7 @@ if($("libraryData")){
   let active={lesson:first},focus;
   pieces.unshift(active);
   const lessons={
-    vibrato:["Pitch transfer","Borrow vibrato","Preview the second note’s vibrato on the opening bend. Press 1 or 2 to compare, Enter to keep it.",borrow],
+    vibrato:["Pitch transfer","Borrow vibrato","Preview the study’s vibrato on the opening bend. Press 1 or 2 to compare, Enter to keep it.",borrow],
     unison:["Two ringing strings","Loop the bend","Hear the strings separately with 4 and 5. Press 1 to return to the recording.",()=>{cueBend();play()}],
     position:["Two transcriptions","Switch model","Press H to pluck the current fret. R switches tabs at the same instant.",switchPart],
     duet:["Solo with rhythm","Play both parts","Follow the solo over the rhythm guitar. R changes which tab you read.",playBoth],
@@ -22,10 +22,11 @@ if($("libraryData")){
   }
 
   async function borrow(){
-    openShape(0);
-    const editor=shaping,donor=notes[1];
+    const [first,donor]=active.phrase;
+    openShape(notes.indexOf(first));
+    const editor=shaping;
     if(!editor)return;
-    shapeSource({midi:donor.midi,...(donor.measured||donor)},"Second note");
+    shapeSource({midi:donor.midi,...(donor.measured||donor)},"Study vibrato");
     if(!editor.cycle){closeShape();return}
     shapeControls(true);
     if(!editor.take)await toggleTakeSound(editor);
@@ -33,9 +34,9 @@ if($("libraryData")){
   }
 
   async function compareBend(){
-    const first=notes[0];
+    const [first]=active.phrase;
     if(!takeSound)await toggleTakeSound();
-    if(!takeSound||notes[0]!==first)return;
+    if(!takeSound||!notes.includes(first))return;
     selectMode("curve");
     a=Math.max(0,first.t-.08);b=Math.min(duration,first.end+.08);
     setLoop(true);seek(a);play();
@@ -60,11 +61,16 @@ if($("libraryData")){
     $("libraryOpen").hidden=false;
     commands.push(["/","Switch study or local take",show,"libraryOpen"]);
     const lesson=lessons[active.lesson];
-    $("lesson").hidden=!lesson||active.lesson==="unison"&&!song.cue||
-      active.lesson==="vibrato"&&(!canShape(notes[0])||!notes[1]||!vibratoCycle(notes[1].measured||notes[1]));
+    $("lesson").hidden=!lesson||active.lesson==="unison"&&!song.cue;
+    if(active.lesson==="vibrato"){
+      // Keep the original source and destination across additions, moves and undo.
+      const [first,donor]=active.phrase??=notes.slice(0,2);
+      $("lesson").hidden=!notes.includes(first)||!notes.includes(donor)||!canShape(first)||
+        !vibratoCycle(donor.measured||donor);
+    }
     if($("lesson").hidden)return;
     let [,label,hint,action]=lesson;
-    if(active.lesson==="vibrato"&&notes[0].vibrato){
+    if(active.lesson==="vibrato"&&active.phrase[0].vibrato){
       label="Loop the edit";action=compareBend;
       hint="Loop the edited bend. Compare the original with 1 and your edit with 3.";
     }
