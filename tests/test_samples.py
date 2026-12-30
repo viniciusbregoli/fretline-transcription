@@ -1,13 +1,31 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from fretline.samples import ATTACK, NOTES, PERIOD, RATE, SLOT, load_bank, plucks, sustain, tuned_attack
+from fretline.lead import LeadNote
+from fretline.study import excerpts
 
 
 class InstrumentTests(unittest.TestCase):
+    def test_study_transcribes_once_then_moves_the_notes_with_the_audio(self):
+        signal = np.sin(2 * np.pi * 220 * np.arange(3 * RATE) / RATE)
+        pick = LeadNote(0.1, 57, 4, 1.3, (57,) * 120, 0, 0, 0)
+        reply = LeadNote(2.2, 57, 3, 2.8, (57,) * 60, 0, 0, 0)
+        selection = [("P1", "Vibrato", 2, 3), ("P1", "Vibrato", 0, 1)]
+        with (patch("fretline.study.recording", return_value=signal),
+              patch("fretline.study.lead.transcribe", return_value=[pick, reply]) as call):
+            audio, notes = excerpts(None, None, selection)
+        call.assert_called_once()
+        self.assertEqual([(n.time, n.end, len(n.curve), n.string) for n in notes],
+                         [(0.2, 0.8, 60, 3), (1.3, 2.2, 90, 4)])
+        self.assertEqual(len(audio), round(2.4 * RATE))
+        self.assertFalse(audio[RATE:RATE + RATE // 5].any())
+        self.assertLessEqual(np.max(abs(audio)), 0.79)
+
     def test_chromatic_slots_follow_the_low_string_first(self):
         samples = np.zeros(NOTES * SLOT, np.float32)
         t = np.arange(RATE // 2) / RATE
