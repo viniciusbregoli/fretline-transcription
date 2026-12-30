@@ -38,3 +38,36 @@ The calibrated temporal model matched 2,258 of 2,584 solo notes and 6,043 of 7,6
 At each 10 ms frame with at least two annotated strings, count how often the pitch on the correct string is within 10 cents. The calibrated temporal rhythm model matched 139,454 out of 216,846 string frames (64.31%). Holding its frets at equal temperament matched 69,566 (32.08%). This is recall. Counting extra predictions as well, pitch F1 within 10 cents across all rhythm frames was 64.68%.
 
 The profile measures a shared instrument. These numbers do not establish accuracy on a new guitar. On another instrument, measure its open strings or leave the profile out.
+
+## Leave one player out
+
+Each of four additional fits excluded one of players 00, 01, 02 and 03 from both training and calibration. Each fit used 90 solos and 90 rhythm parts. For each excluded player, the table shows tab F1 on 30 solos and 30 rhythm parts. Both models used the same [profile for that fold](calibration.md#leave-one-player-out). These are development comparisons on the same guitar.
+
+| Player | Solo compact | Solo temporal | Rhythm compact | Rhythm temporal | Rhythm compact with end | Rhythm temporal with end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 00 | 85.58% | 88.54% | 74.86% | 79.18% | 53.73% | 60.22% |
+| 01 | 89.76% | 90.25% | 83.55% | 84.67% | 63.59% | 67.57% |
+| 02 | 89.78% | 91.44% | 75.55% | 78.40% | 54.30% | 59.50% |
+| 03 | 90.14% | 91.23% | 80.86% | 84.29% | 59.04% | 67.93% |
+| Pooled | 88.76% | 90.26% | 78.56% | 81.52% | 57.54% | 63.62% |
+
+The pooled scores sum the counts before computing F1. On 12,098 solo notes, the compact and temporal models made 12,146 and 11,999 predictions. Note F1 went from 90.05% to 91.53%. With the string and end checks, matches rose from 9,435 to 9,871 (77.83% to 81.93%).
+
+On 31,410 rhythm notes, the two models made 29,180 and 29,721 predictions. Note F1 went from 80.57% to 83.21%. Requiring the string and end time gave 17,433 and 19,446 matches. That puts 2,013 more notes on the right string for the right amount of time.
+
+On rhythm guitar, 899,613 annotated string frames overlapped another string. The temporal model's contour matched 597,005 within 10 cents. The same notes held at the fretted pitch matched 371,905. Across all rhythm frames, including extra predictions, the temporal model's pitch F1 within 10 cents was 66.72%.
+
+To reproduce the temporal columns, use the four profiles from the compact comparison. The loop creates any missing profiles and writes separate models for each player.
+
+```sh
+for player in 00 01 02 03
+do
+  model="runs/temporal-without-$player.npz"
+  profile="runs/guitarset-without-$player.json"
+  if [ ! -f "$profile" ]
+  then
+    uv run --no-project --python 3.12 --with numpy python -m fretline.calibrate --guitarset --exclude "$player" --output "$profile"
+  fi
+  uv run --no-project --python 3.12 --with torch --with numpy python -m fretline.neural_benchmark --train --architecture temporal --device mps --steps 5400 --pitch --player "$player" --model "$model" --profile "$profile"
+done
+```
