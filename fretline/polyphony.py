@@ -10,6 +10,7 @@ from .fingering import HANDS, MOVE, OPEN, Note, position_costs
 from .inharmonicity import string_scores
 from .network import predict
 from .spectrum import HOP, PITCHES, RATE, resample, spectrum
+from .timbre import string_probabilities
 
 STEP = HOP / RATE
 THRESHOLD = 0.875
@@ -89,15 +90,18 @@ def fingering(frames, pitches, strength, strings, weight=1.25, open_cost=0.5, wi
     return assignment
 
 
-def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None):
+def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None, examples=None):
     frames, p, strength, strings, activity = candidates(logits, duration, threshold)
     pitches = PITCHES[p]
-    if profile is None:
+    if profile is None and examples is None:
         assignment = fingering(frames, pitches, strength, strings)
     else:
         if samples is None:
             raise ValueError("A string profile needs the 16 kHz waveform")
-        spacing = string_scores(samples, frames, pitches, profile.stretch)
+        if profile is not None:
+            spacing = string_scores(samples, frames, pitches, profile.stretch)
+        else:
+            spacing = string_probabilities(samples, frames, pitches, examples)
         # The network still helps where a muted pluck has few measurable peaks.
         assignment = fingering(frames, pitches, strength, 3 * spacing + 0.5 * strings, weight=1)
     notes = []
@@ -121,7 +125,8 @@ def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None)
 
 def analyze(samples, rate, model, *, profile=None):
     x = resample(samples, rate)
-    notes = decode(predict(spectrum(x, RATE), model), len(samples) / rate, samples=x, profile=profile)
+    notes = decode(predict(spectrum(x, RATE), model), len(samples) / rate, samples=x, profile=profile,
+                   examples=getattr(model, "string_profiles", None))
     pitch = melody(x, notes)
     return follow_bends(x, notes, pitch), x, pitch
 

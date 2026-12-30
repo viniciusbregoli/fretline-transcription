@@ -40,7 +40,8 @@ def strongest(samples, model, profile):
     confidence = {(f, PITCHES[k]): q for f, k, q in zip(t, p, strength, strict=True)}
 
     def pick(instrument):
-        notes = decode(logits, duration, samples=samples, profile=instrument)
+        notes = decode(logits, duration, samples=samples, profile=instrument,
+                       examples=getattr(model, "string_profiles", None))
         notes = follow_bends(samples, notes, melody(samples, notes))
         return max(notes, key=lambda n: confidence.get((round(n.time / STEP), n.midi), 0), default=None)
 
