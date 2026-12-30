@@ -116,6 +116,7 @@ def main():
     models = parser.add_mutually_exclusive_group()
     models.add_argument("--model", type=Path, help="Phrase model (default runs/phrase.npz)")
     models.add_argument("--neural-model", type=Path, help="Include simultaneous notes and per-string pitch")
+    parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--studio", action="store_true", help="Embed the neural model and local file importer")
     parser.add_argument("--comp", action="store_true", help="Use the GuitarSet rhythm recording")
     parser.add_argument("--output", type=Path, default=Path("runs/player.html"))
@@ -127,11 +128,16 @@ def main():
         args.neural_model = Path("runs/neural.npz")
     if args.comp and not (args.guitarset and args.neural_model):
         parser.error("--comp requires --guitarset and a neural model")
+    if args.profile and not args.neural_model:
+        parser.error("--profile requires --neural-model or --studio")
     if args.neural_model:
-        from . import network, polyphony
+        from functools import partial
+
+        from . import calibrate, network, polyphony
 
         model = network.load_model(args.neural_model)
-        transcribe = polyphony.transcribe
+        profile = calibrate.Profile.load(args.profile) if args.profile else None
+        transcribe = partial(polyphony.transcribe, profile=profile)
     else:
         model = load_model(args.model or Path("runs/phrase.npz"))
         transcribe = decode

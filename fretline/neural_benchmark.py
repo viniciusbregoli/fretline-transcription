@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .benchmark import matching_pairs, note_events, recordings
+from .calibrate import Profile
 from .curves import anchors, string_pitch
 from .network import load_model
 from .pitch_benchmark import reference
@@ -79,11 +80,13 @@ def pitch_score(notes, measured, contours):
                    fixed_overlap_within_10=int((together & (abs(fixed - target) <= 0.1)).sum()))
 
 
-def evaluate(root, player, model, part, *, pitch=False):
+def evaluate(root, player, model, part, *, pitch=False, profile=None):
+    if profile and player in profile.training_players:
+        raise ValueError("Choose a profile calibrated without the evaluation player")
     counts = Counter()
     for _, samples, rate, labels in recordings(root, {player}, annotations_with_pitch, part=part):
         truth, contours = labels
-        notes, mono, dominant = analyze(samples, rate, model)
+        notes, mono, dominant = analyze(samples, rate, model, profile=profile)
         counts.update(score(truth, notes))
         if pitch:
             counts.update(pitch_score(notes, string_pitch(mono, notes, dominant), contours))
@@ -94,6 +97,8 @@ def evaluate(root, player, model, part, *, pitch=False):
               "note_f1": 2 * counts["pitches"] / denom, "tab_f1": 2 * counts["tabs"] / denom,
               "note_with_end_f1": 2 * counts["pitches_with_end"] / denom,
               "tab_with_end_f1": 2 * counts["tabs_with_end"] / denom}
+    if profile:
+        result["calibration_players"] = profile.training_players
     if pitch:
         frames = counts["reference_frames"] + counts["predicted_frames"]
         overlap = counts["overlap_frames"]
@@ -108,6 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--model", type=Path, default=Path("runs/neural.npz"))
+    parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--train", action="store_true")
     parser.add_argument("--pitch", action="store_true", help="Also score per-string pitch contours")
     parser.add_argument("--player", choices=sorted(TRAIN_PLAYERS | {"04"}), default="04")
@@ -123,7 +129,9 @@ def main():
         if args.player in model_data["training_players"]:
             parser.error("Choose a model trained without the evaluation player")
     model = load_model(args.model)
-    print(json.dumps([evaluate(args.data, args.player, model, part, pitch=args.pitch) for part in PARTS], indent=2))
+    profile = Profile.load(args.profile) if args.profile else None
+    results = [evaluate(args.data, args.player, model, part, pitch=args.pitch, profile=profile) for part in PARTS]
+    print(json.dumps(results, indent=2))
 
 
 if __name__ == "__main__":

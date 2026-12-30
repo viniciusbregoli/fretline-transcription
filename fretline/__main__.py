@@ -57,6 +57,7 @@ def main():
     models.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
     models.add_argument("--phrase-model", type=Path, help="Rescore attacks and strings using a trained forest")
     models.add_argument("--neural-model", type=Path, help="Transcribe simultaneous notes and their releases")
+    parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--suppress-retriggers", action="store_true",
                         help="Filter possible extra attacks during bends and vibrato")
     parser.add_argument("--pitch", action="store_true", help="Write a pitch curve instead of one row per attack")
@@ -65,12 +66,15 @@ def main():
         parser.error("The phrase model needs unfiltered attacks")
     if args.neural_model and args.suppress_retriggers:
         parser.error("The neural model detects its own attacks")
+    if args.profile and not args.neural_model:
+        parser.error("--profile requires --neural-model")
     writer = csv.writer(sys.stdout)
     samples, rate = read_audio(str(args.wav))
     if args.neural_model:
-        from . import curves, network, polyphony
+        from . import calibrate, curves, network, polyphony
 
-        notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model))
+        profile = calibrate.Profile.load(args.profile) if args.profile else None
+        notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model), profile=profile)
         if args.pitch:
             write_string_pitch(writer, notes, curves.string_pitch(mono, notes, pitch))
             return
