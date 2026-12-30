@@ -10,8 +10,13 @@ function alternatives(midi){
     .filter(pos=>pos.fret>=0&&pos.fret<=22);
 }
 
+function slideFits(fret,slide){
+  return !slide||fret>0&&fret+slide>=1&&fret+slide<=22;
+}
+
 function changeSet(index,string){
   const from=notes[index];
+  if(!slideFits(from.midi-openStrings[string-1],from.slide))return [];
   const changes=[{index,before:from.string,after:string}];
   if(!independent||from.string===string)return changes;
   // Reassign a chord tone only when both strings remain playable throughout.
@@ -20,7 +25,8 @@ function changeSet(index,string){
     const other=notes[i];
     if(other.string!==string||!overlaps(from,other))continue;
     const fret=other.midi-openStrings[from.string-1];
-    if(fret<0||fret>22||notes.some(n=>n!==from&&n.string===from.string&&overlaps(n,other)))return [];
+    if(fret<0||fret>22||!slideFits(fret,other.slide))return [];
+    if(notes.some(n=>n!==from&&n.string===from.string&&overlaps(n,other)))return [];
     changes.push({index:i,before:string,after:from.string});
   }
   return changes;
@@ -91,7 +97,9 @@ function showPositions(index){
       const button=document.createElement("button");
       button.dataset.string=pos.string;
       button.textContent=pos.string+" · "+tuning[pos.string-1]+" / fret "+pos.fret;
-      button.setAttribute("aria-label","String "+pos.string+", fret "+pos.fret);
+      const slide=note.slide?" to "+(pos.fret+note.slide):"";
+      button.append(slide);
+      button.setAttribute("aria-label","String "+pos.string+", fret "+pos.fret+slide);
       const changes=changeSet(index,pos.string);
       button.disabled=!changes.length;
       if(changes.length>1)button.append(" · swap");
@@ -160,6 +168,7 @@ function applyEdit(changes,undo=false){
       Object.assign(note,value);
       if(!value.measured)delete note.measured;
       if(value.depth==null)delete note.depth;
+      if(!value.slide)delete note.slide;
     }else{
       note.string=value;
       note.fret=note.midi-openStrings[note.string-1];
@@ -188,7 +197,8 @@ function chooseString(string){
   }
   const changes=changeSet(index,string);
   if(!changes.length){
-    $("status").textContent="String "+string+" is occupied and the notes cannot swap.";
+    $("status").textContent=slideFits(note.midi-openStrings[string-1],note.slide)?
+      "String "+string+" is occupied and the notes cannot swap.":"The slide needs frets 1 to 22 on the same string.";
     return;
   }
   $("status").textContent=changes.length>1?"Swapped the overlapping notes.":"";

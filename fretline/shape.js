@@ -6,12 +6,13 @@ function canShape(note){
 }
 
 function pitchLabel(note){
-  return [note.bend?"+"+note.bend+"¢":"",note.vibrato?note.vibrato+" Hz":"",
+  const slide=note.slide?"Slide "+(note.slide>0?"+":"")+note.slide+(Math.abs(note.slide)===1?" fret":" frets"):"";
+  return [slide,note.bend?"+"+note.bend+"¢":"",note.vibrato?note.vibrato+" Hz":"",
     note.vibrato&&note.depth?"±"+note.depth+"¢":""].filter(Boolean).join(" · ");
 }
 
-function pitchData({curve,bend,vibrato,depth}){
-  return depth==null?{curve,bend,vibrato}:{curve,bend,vibrato,depth};
+function pitchData({curve,bend,vibrato,depth,slide}){
+  return {curve,bend,vibrato,...(depth==null?{}:{depth}),...(slide?{slide}:{})};
 }
 
 function sameCurve(a,b){
@@ -20,6 +21,7 @@ function sameCurve(a,b){
 
 function fitPitch(source,destination,gain){
   const tone=source.midi,base=destination.midi;
+  const slide=Math.round((source.slide||0)*gain),span=slide?12:4;
   const ratio=(source.curve.length-1)/(destination.curve.length-1);
   let limited=false;
   const curve=destination.curve.map((_,i)=>{
@@ -29,12 +31,12 @@ function fitPitch(source,destination,gain){
     const lo=source.curve[a],hi=source.curve[b];
     if(lo==null||hi==null)return null;
     const delta=(lo-tone+(hi-lo)*(at-a))*gain;
-    if(Math.abs(delta)>4)limited=true;
-    return Math.round(1000*(base+clamp(delta,-4,4)))/1000;
+    if(Math.abs(delta)>span)limited=true;
+    return Math.round(1000*(base+clamp(delta,-span,span)))/1000;
   });
   const bend=Math.round(source.bend*gain),depth=Math.round((source.depth||0)*gain);
   const vibrato=gain?Math.round(source.vibrato*ratio*10)/10:0;
-  return {curve,bend,vibrato,depth,limited};
+  return {curve,bend,vibrato,depth,limited,...(slide?{slide}:{})};
 }
 
 function vibratoCycle(note){
@@ -79,6 +81,7 @@ function vibratoCycle(note){
 
 function addVibrato(note,cycle,rate,depth){
   if(!depth)return pitchData(note);
+  const span=note.slide?12:4;
   let limited=false;
   const curve=note.curve.map((m,i,row)=>{
     if(m==null)return null;
@@ -86,10 +89,10 @@ function addVibrato(note,cycle,rate,depth){
     const value=cycle.wave[j]+(phase-j)*(cycle.wave[j+1]-cycle.wave[j]);
     const fade=Math.min(1,i*hop/.09,(row.length-1-i)*hop/.05);
     const delta=m-note.midi+fade*depth*value/100;
-    if(Math.abs(delta)>4)limited=true;
-    return Math.round(1000*(note.midi+clamp(delta,-4,4)))/1000;
+    if(Math.abs(delta)>span)limited=true;
+    return Math.round(1000*(note.midi+clamp(delta,-span,span)))/1000;
   });
-  return {curve,bend:note.bend,vibrato:rate,depth,limited};
+  return {...pitchData(note),curve,vibrato:rate,depth,limited};
 }
 
 function openShape(requested,reply){
@@ -167,13 +170,14 @@ function shapeSource(note,name){
 function shapeControls(layer){
   const s=shaping,note=s.source;
   s.layer=layer;
-  s.unit=layer?s.cycle.depth:note.bend||note.depth||100;
+  s.slide=Boolean(!layer&&note.slide);
+  s.unit=layer?s.cycle.depth:s.slide?Math.abs(note.slide):note.bend||note.depth||100;
   s.cents=Boolean(layer||note.bend||note.depth);
-  amount.max=layer?Math.max(100,s.unit):note.bend?400:note.depth?Math.max(100,note.depth):250;
+  amount.max=s.slide?11:layer?Math.max(100,s.unit):note.bend?400:note.depth?Math.max(100,note.depth):250;
   amount.value=s.unit;
   $("shapeLayer").setAttribute("aria-pressed",layer);
   $("shapeFlat").firstElementChild.textContent=layer?"No vibrato":"Straight";
-  $("amountLabel").textContent=layer?"Added vibrato depth":note.bend?"Bend height":note.depth?"Vibrato depth":"Pitch movement";
+  $("amountLabel").textContent=s.slide?"Slide distance":layer?"Added vibrato depth":note.bend?"Bend height":note.depth?"Vibrato depth":"Pitch movement";
   $("shapeHalf").hidden=$("shapeWhole").hidden=layer||!note.bend;
   updateShape();
 }
@@ -188,13 +192,15 @@ function updateShape(){
   else s.draft=gain===1&&(s.source===n||s.source.curve===measured.curve)?
     pitchData(s.source):fitPitch(s.source,n,gain);
   const draft=s.draft;
-  $("amountReadout").textContent=amount.value+(s.cents?"¢":"%");
-  amount.setAttribute("aria-valuetext",amount.value+(s.cents?" cents":" percent"));
+  const frets=Number(amount.value)===1?" fret":" frets";
+  $("amountReadout").textContent=amount.value+(s.slide?frets:s.cents?"¢":"%");
+  amount.setAttribute("aria-valuetext",amount.value+(s.slide?frets:s.cents?" cents":" percent"));
   $("shapeMotion").textContent=pitchLabel(draft)||(gain?"Pitch curve":"Straight");
   const same=sameCurve(draft.curve,n.curve);
   const tooFast=draft.vibrato*hop>=.5;
   const missing=!draft.curve.some(p=>p!=null);
-  const invalid=tooFast||missing||draft.limited;
+  const offNeck=!slideFits(n.fret,draft.slide);
+  const invalid=tooFast||missing||draft.limited||offNeck;
   $("shapeApply").disabled=same||invalid;
   $("shapeCopy").disabled=invalid;
   $("shapeAfter").disabled=invalid;
@@ -202,7 +208,8 @@ function updateShape(){
   const fit=s.layer||s.source.curve.length===n.curve.length?"":" Fitted to this note’s duration.";
   $("shapeHint").textContent=tooFast?"This note is too short to preserve the vibrato. Try a longer note.":
     missing?"There is no measured pitch in this selection. Try copying a different curve.":
-    draft.limited?"Reduce the amount to stay within the MIDI range of ±400¢.":
+    offNeck?"Keep both ends of the slide between frets 1 and 22. Try another string or a shorter slide.":
+    draft.limited?"Reduce the amount to stay within the MIDI range of ±"+(draft.slide?1200:400)+"¢.":
     s.layer?"Repeating one measured cycle at "+s.source.vibrato+" Hz over the existing pitch.":
     s.name+" · "+target+(same?"Copy this pitch to try it on another note.":"Preview only. Apply to change the tab.")+fit;
   for(const [,,fn,id]of shapeActions())if(id)$(id).onclick=fn;
@@ -220,7 +227,7 @@ function plotShape(time){
   for(const row of [before,after])for(const v of row)if(v!=null){
     min=Math.min(min,v);max=Math.max(max,v);
   }
-  const step=max-min>180?100:max-min>79?50:max-min>40?20:10;
+  const step=max-min>500?100*Math.ceil((max-min)/500):max-min>180?100:max-min>79?50:max-min>40?20:10;
   const low=Math.floor(min/step)*step,high=Math.ceil(max/step)*step;
   const x=i=>left+(w-left-14)*i/(before.length-1);
   const y=v=>14+(bottom-14)*(high-v)/(high-low);
@@ -307,8 +314,8 @@ function shapeActions(){
     },"shapeLoop"],
     ["M","Restore measured pitch",()=>shapeSource({midi:n.midi,...(n.measured||n)},"As played"),"shapeRestore"],
     ["0",s.layer?"Remove added vibrato":"Play straight",()=>set(0),"shapeFlat"],
-    ["-","Decrease amount",()=>set(+amount.value-5)],
-    ["+","Increase amount",()=>set(+amount.value+5)],
+    ["-","Decrease amount",()=>set(+amount.value-(s.slide?1:5))],
+    ["+","Increase amount",()=>set(+amount.value+(s.slide?1:5))],
     ["C","Copy this pitch",copyPitch,"shapeCopy"],
     ["V","Use copied pitch",()=>{if(copiedPitch)shapeSource(copiedPitch,"Copied pitch")},"shapePaste"],
     ["Enter","Apply pitch to this note",applyPitch,"shapeApply"],
