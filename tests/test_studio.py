@@ -10,12 +10,14 @@ import numpy as np
 
 from fretline.audio import read_audio
 from fretline.calibrate import calibrate
+from fretline.lead import transcribe as transcribe_lead
 from fretline.network import KERNELS, PARTIALS
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, transcribe
 from fretline.studio import package
 from test_calibration import STRETCH, pluck, six_strings
 from test_fretline import RATE, tone, wav_bytes
+from test_fretline import pluck as moving_note
 
 
 def fundamental_model():
@@ -252,6 +254,39 @@ class StudioTests(unittest.TestCase):
             rows = list(csv.DictReader(output))
         self.assertEqual(int(rows[0]["string"]), expected[0].string)
         self.assertAlmostEqual(float(rows[len(rows) // 2]["hz"]), 440, delta=1)
+
+    def test_lead_mode_matches_python_and_exports_vibrato_depth(self):
+        p = self.page
+        t = np.arange(RATE) / RATE
+        data = wav_bytes(moving_note(0.18 * np.sin(2 * np.pi * 6 * t)))
+        samples, rate = read_audio(io.BytesIO(data))
+        expected = transcribe_lead(samples, rate, self.model)
+        self.assertTrue(any(n.vibrato for n in expected))
+        p.keyboard.press("g")
+        self.assertTrue(p.locator("#leadMode").is_checked())
+        p.keyboard.press("g")
+        self.assertFalse(p.locator("#leadMode").is_checked())
+        p.locator("#leadMode").focus()
+        p.keyboard.press("Space")
+        self.assertTrue(p.locator("#leadMode").is_checked())
+        p.locator("#localFile").set_input_files({"name": "vibrato.wav", "mimeType": "audio/wav", "buffer": data})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertTrue(p.evaluate("song.lead"))
+        self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.end,n.bend,n.vibrato,n.depth])"),
+                         [[n.time, n.midi, n.string, n.end, n.bend, n.vibrato, n.depth] for n in expected])
+        self.assertIn("Hz", p.locator("#markers").text_content())
+        with p.expect_download() as tab:
+            p.keyboard.press("t")
+        with tab.value.path().open() as output:
+            rows = list(csv.DictReader(output))
+        self.assertEqual([int(row["possible_vibrato_depth_cents"] or 0) for row in rows],
+                         [n.depth for n in expected])
+        p.keyboard.press("n")
+        self.assertTrue(p.locator("#leadMode").is_checked())
+        p.keyboard.press("Escape")
+        p.keyboard.press("i")
+        self.assertFalse(p.locator("#leadChoice").is_visible())
 
     def test_failed_import_and_escape_keep_current_song(self):
         p = self.page
