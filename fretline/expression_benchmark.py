@@ -132,7 +132,8 @@ def shifted_boundaries(trials=180):
 
 def predictions(samples, model):
     notes, mono, pitch = polyphony.analyze(samples, RATE, model)
-    for mode, events in [("standard", notes), ("lead", lead.track(mono, notes, pitch))]:
+    solo = lead.track(mono, notes, pitch, examples=getattr(model, "string_profiles", None))
+    for mode, events in [("standard", notes), ("lead", solo)]:
         yield mode, player.analyze(samples, RATE, events)["notes"] if events else []
 
 

@@ -70,7 +70,7 @@ def agreement(pairs, slope):
     delta, scale, weights, tolerance = pairs
     expected = scale * slope
     residual = (delta - expected) / (tolerance + 0.07 * abs(expected))
-    return (weights / (1 + residual ** 2)).sum(axis=1)
+    return (weights / (1 + residual ** 2)).sum(axis=-1)
 
 
 def measure(samples, frames, pitches):

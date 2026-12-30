@@ -158,7 +158,7 @@ def evaluate(archive, model, *, calibrated=False):
         for key in groups:
             results[key].update(standard)
         if group in ("phrases", "exercises"):
-            solo = lead.track(samples, notes, voice)
+            solo = lead.track(samples, notes, voice, profile=profile, examples=model.string_profiles)
             tags = [dict(bend=n.bend, vibrato=n.vibrato) for n in solo]
             tracked = counts(truth, solo, tags)
             for key in groups:

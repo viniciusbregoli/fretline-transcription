@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .audio import continues_note
+from .bend_strings import check_strings
 from .curves import HOP
 from .fingering import OPEN
 from .polyphony import TimedNote, analyze, fingering
@@ -463,7 +464,7 @@ def rising_bend(samples, pitch, level, previous, start, midi):
     return measured is not None and len(measured[1]) == stop - first
 
 
-def track(samples, notes, pitch):
+def track(samples, notes, pitch, *, profile=None, examples=None):
     if not len(pitch):
         return []
     blocks = np.pad(samples, (0, -len(samples) % HOP)).reshape(-1, HOP)
@@ -507,12 +508,12 @@ def track(samples, notes, pitch):
         fixed = np.array([n.string for n in result])[:, None] == np.arange(1, 7)
         strings = fingering(frames, pitches, np.ones(len(result)), fixed, weight=100)
         result = [n if n.string else replace(n, string=int(s)) for n, s in zip(result, strings)]
-    return result
+    return check_strings(samples, result, profile, examples)
 
 
 def transcribe(samples, rate, model, *, profile=None):
     notes, mono, pitch = analyze(samples, rate, model, profile=profile)
-    return track(mono, notes, pitch)
+    return track(mono, notes, pitch, profile=profile, examples=getattr(model, "string_profiles", None))
 
 
 def contours(notes):

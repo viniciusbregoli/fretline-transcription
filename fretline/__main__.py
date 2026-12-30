@@ -81,12 +81,12 @@ def main():
         from . import calibrate, curves, network, polyphony
 
         profile = calibrate.Profile.load(args.profile) if args.profile else None
-        notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model),
-                                              profile=profile, pairs=args.double_stops)
+        model = network.load_model(args.neural_model)
+        notes, mono, pitch = polyphony.analyze(samples, rate, model, profile=profile, pairs=args.double_stops)
         if args.lead:
             from . import lead
 
-            notes = lead.track(mono, notes, pitch)
+            notes = lead.track(mono, notes, pitch, profile=profile, examples=model.string_profiles)
         if args.pitch:
             measured = lead.contours(notes) if args.lead else curves.string_pitch(mono, notes, pitch)
             write_string_pitch(writer, notes, measured)
