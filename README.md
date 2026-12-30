@@ -8,6 +8,8 @@ Open a studio HTML file in a browser. Press **O** or drop a recording onto the p
 
 For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows the pitch through a bend and release and estimates vibrato rate and depth. Leave it off when strings ring together.
 
+For a bend or vibrato against a second ringing string, press **U** for [double stops](docs/double-stops.md). When the studio finds a pair, press **Y** to loop it at half speed and **4** or **5** to hear each string of the rendered tab on its own. Use the default mode for chords.
+
 To practice a bend, select the note and press **F**. Press **1** to hear the recording, **2** to hear the note at a fixed pitch, then **N** to play your version or **O** to open one. [Pitch practice](docs/practice.md) lines up the picks and shows where your pitch and timing differ. **Esc** returns to the tab.
 
 In a [sampled guitar studio](docs/electric.md), press **H** to hear the selected fret and **E** to move it to another string. **Q** switches the playback instrument. **W** exports a WAV of the tab. Lead replay follows the recorded dynamics and the MIDI file includes the estimated picking strength.
