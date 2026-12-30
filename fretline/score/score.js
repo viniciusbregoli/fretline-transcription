@@ -67,9 +67,12 @@ function loadSheet(){
 function layoutSheet(){
   if(!sheet.open)return;
   const r=reading;
+  const focused=document.activeElement.dataset.bar;
   r.staff=drawBars(r.score,$("sheetBars"),$("sheetBars").clientWidth);
   r.current=-1;r.selected=null;r.loopKey=null;
   showMeasure();
+  if(focused!=null)(r.staff[focused]??r.staff[r.current]).button.focus({preventScroll:true});
+  else if(document.activeElement===document.body)$("sheetPlay").focus({preventScroll:true});
 }
 
 function measuredBar(t){
@@ -94,6 +97,7 @@ function showMeasure(){
     $("barCount").textContent=(bar.number||"P")+" / "+(score.bars.at(-1).number||1);
     $("sheetPrev").disabled=i===0;
     $("sheetNext").disabled=i===staff.length-1;
+    if(document.activeElement===document.body)$("sheetPlay").focus({preventScroll:true});
     const box=view.button.getBoundingClientRect(),paper=$("sheetPaper");
     const edge=paper.getBoundingClientRect();
     if(box.top<edge.top||box.bottom>edge.bottom)paper.scrollTop+=box.top-edge.top-6;
