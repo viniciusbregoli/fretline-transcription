@@ -67,10 +67,10 @@ function agreement(pairs,slope){
 
 function calibrate(mono,tuning){
   const pitch=melody(mono,[]),sample=partialPairs(mono);
-  const estimates=tuning.map(()=>[]);
+  const estimates=tuning.map(()=>({direct:[],all:[]}));
   for(let t=0;t+12<pitch.length;t+=2){
     const segment=pitch.subarray(t+2,t+11);
-    const s=tuning.findIndex(open=>segment.every(m=>Math.abs(m-open)<.45));
+    const s=tuning.findIndex(open=>segment.every(m=>Math.min(Math.abs(m-open),Math.abs(m-open-12))<.45));
     if(s<0)continue;
     const pairs=sample(t/2,tuning[s]);
     pairs.sort((a,b)=>a.delta/a.scale-b.delta/b.scale);
@@ -78,9 +78,13 @@ function calibrate(mono,tuning){
     const middle=pairs.find(pair=>(sum+=pair.weight)>=.5);
     if(!middle)continue;
     const slope=middle.delta/middle.scale;
-    if(slope>0&&agreement(pairs,slope)>=.35)estimates[s].push(slope);
+    if(slope>0&&agreement(pairs,slope)>=.35){
+      estimates[s].all.push(slope);
+      if(segment.every(m=>Math.abs(m-tuning[s])<.45))estimates[s].direct.push(slope);
+    }
   }
-  return estimates.map((values,s)=>{
+  return estimates.map(({direct,all},s)=>{
+    const values=direct.length>=3?direct:all;
     const stretch=quantile(values,.5);
     if(values.length<3||!(stretch>0&&stretch<100)){
       throw new Error("Could not measure string "+(s+1)+". Play it alone and let it ring.");

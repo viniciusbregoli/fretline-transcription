@@ -30,11 +30,14 @@ class Profile:
         return cls(tuple(data["stretch"]), tuple(data["training_players"]))
 
 
-def estimate(strings, measurements, players=()):
+def estimate(strings, measurements, players=(), *, fundamental=None):
     slope, agreement = measurements.T
     result = []
     for string in range(1, 7):
-        values = slope[(strings == string) & (slope > 0) & (agreement >= 0.35)]
+        valid = (strings == string) & (slope > 0) & (agreement >= 0.35)
+        if fundamental is not None and (valid & fundamental).sum() >= 3:
+            valid &= fundamental
+        values = slope[valid]
         if len(values) < 3:
             raise ValueError(f"Could not measure string {string}. Play it alone and let it ring.")
         result.append(float(np.median(values)))
@@ -45,16 +48,19 @@ def calibrate(samples, rate):
     """Use only steady windows at the six open pitches in standard tuning."""
     mono = resample(samples, rate)
     pitch = melody(mono, [])
-    frames, strings = [], []
+    frames, strings, fundamental = [], [], []
     for frame in range(0, len(pitch) - 12, 2):
-        segment = pitch[frame + 2:frame + 11]
-        matches = np.flatnonzero((np.abs(segment[:, None] - OPEN) < 0.45).all(axis=0))
+        # Some pickups emphasize the second partial. Fall back to its octave
+        # only when too few windows agree at the open pitch itself.
+        delta = pitch[frame + 2:frame + 11, None] - OPEN
+        matches = np.flatnonzero((np.minimum(abs(delta), abs(delta - 12)) < 0.45).all(axis=0))
         if len(matches):
             frames.append(frame // 2)
             strings.append(matches[0] + 1)
+            fundamental.append((abs(delta[:, matches[0]]) < 0.45).all())
     strings = np.asarray(strings, dtype=int)
     values = measure(mono, np.asarray(frames, dtype=int), OPEN[strings - 1])
-    return estimate(strings, values)
+    return estimate(strings, values, fundamental=np.asarray(fundamental, dtype=bool))
 
 
 def guitarset(root, players):
