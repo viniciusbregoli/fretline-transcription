@@ -12,6 +12,14 @@ from test_fretline import RATE, pluck
 
 
 class CurveTests(unittest.TestCase):
+    def test_fast_bend_uses_pitch_at_the_pick(self):
+        time = np.arange(RATE) / RATE
+        samples = pluck(2 * np.clip((time - 0.03) / 0.15, 0, 1) + 0.25 * np.sin(2 * np.pi * 6 * time))
+        notes = [TimedNote(0.1, 70, 2, 0.16), TimedNote(0.2, 71, 2, 1.1)]
+        recovered = follow_bends(samples, notes, melody(samples, notes))
+        self.assertEqual([n.midi for n in recovered], [69])
+        self.assertGreater(recovered[0].end, 1.05)
+
     def test_bend_crosses_two_frets_with_vibrato(self):
         time = np.arange(RATE) / RATE
         curve = 2 * np.clip((time - 0.12) / 0.3, 0, 1) + 0.2 * np.sin(2 * np.pi * 6 * time)
