@@ -50,6 +50,8 @@ For a check on other instruments, the [single-note benchmark](#other-guitars) be
 | ele | train | 29 | 25 | 35 |
 | ele_natural | validation | 24 | 36 | 49 |
 
+On [198 IDMT phrases](idmt.md), six open notes per guitar raised tab F1 from 63.41% to 71.06%. The recording of the open strings was separate from each performance.
+
 ## How it works
 
 Fretline looks for the first 16 partials in a 128 ms window and interpolates peaks in the log spectrum. Subtracting the detuning of two partials cancels a common tuning offset. The model approximates that difference in cents as
