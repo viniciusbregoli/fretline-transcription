@@ -10,7 +10,7 @@ import numpy as np
 from .benchmark import matching_pairs, note_events, recordings
 from .calibrate import Profile
 from .curves import anchors, string_pitch
-from .network import load_model
+from .network import LAYOUTS, load_model
 from .pitch_benchmark import reference
 from .polyphony import STEP, TimedNote, analyze
 from .spectrum import PITCHES, spectrum
@@ -25,8 +25,8 @@ def timed_annotations(data):
     return sorted(notes, key=lambda n: n.time)
 
 
-def targets(frames, notes):
-    y = np.zeros((frames, len(PITCHES), 8), dtype=np.float32)
+def targets(frames, notes, *, releases=False):
+    y = np.zeros((frames, len(PITCHES), 9 if releases else 8), dtype=np.float32)
     for note in notes:
         pitch = note.midi - int(PITCHES[0])
         frame = round(note.time / STEP)
@@ -37,14 +37,18 @@ def targets(frames, notes):
         for j, value in enumerate([0.18, 0.65, 1, 0.65, 0.18], frame - 2):
             if 0 <= j < frames:
                 y[j, pitch, 0] = max(value, y[j, pitch, 0])
+        if releases:
+            for j, value in enumerate([0.25, 0.7, 1, 0.7, 0.25], stop - 2):
+                if 0 <= j < frames:
+                    y[j, pitch, 8] = max(value, y[j, pitch, 8])
     return y
 
 
-def training_data(root, players):
+def training_data(root, players, *, releases=False):
     for part in PARTS:
         for _, samples, rate, notes in recordings(root, players, timed_annotations, part=part):
             x = spectrum(samples, rate)
-            yield x, targets(len(x), notes)
+            yield x, targets(len(x), notes, releases=releases)
 
 
 def score(truth, notes):
@@ -112,7 +116,8 @@ def evaluate(root, player, model, part, *, pitch=False, profile=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--model", type=Path, default=Path("runs/neural.npz"))
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--architecture", choices=LAYOUTS, help="Network layout for training")
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--train", action="store_true")
     parser.add_argument("--pitch", action="store_true", help="Also score per-string pitch contours")
@@ -120,11 +125,17 @@ def main():
     parser.add_argument("--device", choices=["cpu", "cuda", "mps"], default="cpu")
     parser.add_argument("--steps", type=int, default=4500)
     args = parser.parse_args()
+    if args.architecture and not args.train:
+        parser.error("--architecture only applies to training. Evaluation reads the saved layout.")
+    architecture = args.architecture or "compact"
+    if args.model is None:
+        args.model = Path("runs/temporal.npz" if architecture == "temporal" else "runs/neural.npz")
     if args.train:
         from .training import fit
 
         players = TRAIN_PLAYERS - {args.player}
-        fit(training_data(args.data, players), args.model, args.device, args.steps, players)
+        recordings = training_data(args.data, players, releases=architecture == "temporal")
+        fit(recordings, args.model, args.device, args.steps, players, architecture=architecture)
     with np.load(args.model, allow_pickle=False) as model_data:
         if args.player in model_data["training_players"]:
             parser.error("Choose a model trained without the evaluation player")

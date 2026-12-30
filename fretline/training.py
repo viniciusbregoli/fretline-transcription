@@ -7,23 +7,26 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
-from .network import KERNELS, PARTIALS, POSITION, predict
+from .network import LAYOUTS, POSITION, Network, predict
 
 
 class GuitarNetwork(nn.Module):
-    def __init__(self):
+    def __init__(self, architecture="compact"):
         super().__init__()
-        self.register_buffer("partials", torch.from_numpy(PARTIALS.ravel()))
+        self.architecture = architecture
+        layout = LAYOUTS[architecture]
+        self.register_buffer("partials", torch.from_numpy(layout.partials.ravel()))
         self.register_buffer("position", torch.from_numpy(POSITION).view(1, 1, 1, -1))
         self.blocks = nn.ModuleList()
-        channels = PARTIALS.shape[1] + 1
-        for size in KERNELS[:-1]:
+        channels = layout.partials.shape[1] + 1
+        for size, d in zip(layout.kernels[:-1], layout.dilation[:-1], strict=True):
             self.blocks.append(nn.Sequential(
-                nn.Conv2d(channels, 32, size, padding=size // 2, bias=False),
-                nn.BatchNorm2d(32), nn.ReLU(), nn.Dropout2d(0.05 if size == 3 else 0),
+                nn.Conv2d(channels, layout.width, size, padding=(d, size // 2),
+                          dilation=(max(1, d), 1), bias=False),
+                nn.BatchNorm2d(layout.width), nn.ReLU(), nn.Dropout2d(0.05 if size == 3 else 0),
             ))
-            channels = 32
-        self.output = nn.Conv2d(channels, 8, KERNELS[-1])
+            channels = layout.width
+        self.output = nn.Conv2d(channels, 9 if architecture == "temporal" else 8, 1)
 
     def forward(self, x):
         batch, time, _ = x.shape
@@ -37,40 +40,54 @@ class GuitarNetwork(nn.Module):
         self.cpu().eval()
         with torch.no_grad():
             conv = [torch.nn.utils.fusion.fuse_conv_bn_eval(b[0], b[1]) for b in self.blocks]
-            layers = [(c.weight.permute(2, 3, 1, 0).contiguous().numpy(), c.bias.numpy())
-                      for c in [*conv, self.output]]
-            expected = self(example[None])[0].numpy()
-        np.testing.assert_allclose(predict(example.numpy(), layers), expected, atol=1e-4)
-        return {f"{name}{i}": value for i, layer in enumerate(layers)
-                for name, value in zip(("weight", "bias"), layer, strict=True)}
+            layers = [(c.weight.permute(2, 3, 1, 0).contiguous().numpy(), c.bias.numpy()) for c in conv]
+            # The release target shapes the hidden layers during training. The
+            # decoder still uses the sustain output and eight-channel format.
+            layers.append((self.output.weight[:8].permute(2, 3, 1, 0).contiguous().numpy(),
+                           self.output.bias[:8].numpy()))
+            expected = self(example[None])[0, ..., :8].numpy()
+        model = Network(layers, self.architecture)
+        np.testing.assert_allclose(predict(example.numpy(), model), expected, atol=1e-4)
+        arrays = {f"{name}{i}": value for i, layer in enumerate(layers)
+                  for name, value in zip(("weight", "bias"), layer, strict=True)}
+        return dict(architecture=self.architecture, **arrays)
 
 
 def loss(logits, target):
     # Positive frames are much rarer for attacks than for the ringing string.
+    releases = logits.shape[-1] == 9
     scores, truth = logits[..., :2], target[..., :2]
-    weight = logits.new_tensor([20., 4.])
+    if releases:
+        scores = torch.cat([scores, logits[..., 8:9]], dim=-1)
+        truth = torch.cat([truth, target[..., 8:9]], dim=-1)
+    weight = logits.new_tensor([20., 4., 12.] if releases else [20., 4.])
     detection = (F.softplus(-scores) * truth * weight + F.softplus(scores) * (1 - truth)).mean((0, 1, 2))
-    strings = -(F.log_softmax(logits[..., 2:], dim=-1) * target[..., 2:]).sum(-1).mean()
+    strings = -(F.log_softmax(logits[..., 2:8], dim=-1) * target[..., 2:8]).sum(-1).mean()
+    if releases:
+        return detection[0] + detection[1] + 0.5 * detection[2] + 1.5 * strings
     return detection.sum() + 4 * strings
 
 
-def pack(recordings, length):
+def pack(recordings, length, *, dtype=torch.float32):
     tracks, starts = [], []
     for features, labels in recordings:
         if len(features) >= length:
             starts.append(len(features) - length + 1)
-            tracks.append((torch.from_numpy(features), torch.from_numpy(labels)))
+            tracks.append((torch.from_numpy(features).to(dtype), torch.from_numpy(labels).to(dtype)))
     if not starts:
         raise ValueError("No recordings long enough for training")
     return tracks, np.cumsum([0, *starts])
 
 
-def fit(recordings, path, device, steps, players):
+def fit(recordings, path, device, steps, players, *, architecture="compact"):
     torch.manual_seed(7)
     rng = np.random.default_rng(7)
     length, batch = 128, 8
-    tracks, bounds = pack(recordings, length)
-    model = GuitarNetwork().to(device)
+    # The full cached training set is larger than the network. Store temporal
+    # crops in half precision and do all training math in single precision.
+    storage = torch.float16 if architecture == "temporal" else torch.float32
+    tracks, bounds = pack(recordings, length, dtype=storage)
+    model = GuitarNetwork(architecture).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 0.005, total_steps=steps, pct_start=0.08)
     for step in range(1, steps + 1):
@@ -78,9 +95,9 @@ def fit(recordings, path, device, steps, players):
         indices = rng.integers(bounds[-1], size=batch)
         files = np.searchsorted(bounds, indices, side="right") - 1
         crops = list(zip(files, indices - bounds[files], strict=True))
-        inputs = torch.stack([tracks[f][0][i:i + length] for f, i in crops])
+        inputs = torch.stack([tracks[f][0][i:i + length] for f, i in crops]).float()
         inputs *= torch.rand(batch, 1, 1) * 0.5 + 0.75
-        labels = torch.stack([tracks[f][1][i:i + length] for f, i in crops])
+        labels = torch.stack([tracks[f][1][i:i + length] for f, i in crops]).float()
         cost = loss(model(inputs.to(device)), labels.to(device))
         optimizer.zero_grad()
         cost.backward()
@@ -88,7 +105,7 @@ def fit(recordings, path, device, steps, players):
         schedule.step()
         if step % 250 == 0 or step == steps:
             print(f"Step {step}/{steps}, loss {cost.item():.4f}", file=sys.stderr, flush=True)
-    arrays = model.export(tracks[0][0][:256])
+    arrays = model.export(tracks[0][0][:256].float())
     path.parent.mkdir(exist_ok=True, parents=True)
     with path.open("wb") as output:
         np.savez(output, training_players=sorted(players), **arrays)
