@@ -74,6 +74,10 @@ function cancelImport(){
 }
 function importView(stage){
   const running=stage==="running",confirm=stage==="confirm";
+  $("recorder").hidden=true;
+  $("cancelFile").firstChild.textContent=takeFile?"Back ":"Cancel ";
+  $("fileName").hidden=false;
+  $("micOpen").hidden=stage!=="choose";
   $("importTitle").textContent=calibrating?"Calibrate your guitar":
     studioModel.profile?"Open a recording with calibration":"Open a guitar recording";
   $("fileHint").hidden=running||confirm||calibrating;
@@ -87,7 +91,7 @@ function importView(stage){
   $("progress").value=0;
   $(running?"cancelFile":confirm?"saveFirst":"pick").focus();
 }
-function openRecording(file,calibration=false){
+function openRecording(file,calibration=false,record=false){
   if(importer.open||dialog.open)return;
   calibrating=calibration;
   returnFocus=dialog.contains(document.activeElement)?focusBeforeDialog:document.activeElement;
@@ -95,6 +99,7 @@ function openRecording(file,calibration=false){
   $("fileName").textContent="";
   importer.showModal();
   importView("choose");
+  if(record)showRecorder();
   if(file)requestImport(file);
 }
 function requestImport(file){
@@ -112,7 +117,8 @@ async function startImport(){
   function fail(message){
     if(id!==importId)return;
     cancelImport();
-    importView("choose");
+    if(takeFile)reviewTake();
+    else importView("choose");
     $("fileError").textContent=message;
   }
   try{
@@ -155,12 +161,19 @@ async function startImport(){
 }
 
 function closeImport(){
+  closeRecorder();
   cancelImport();
   importer.close();
   const target=returnFocus?.isConnected&&!returnFocus.closest("[hidden]")?returnFocus:$("open");
   target.focus({preventScroll:true});
 }
-importer.oncancel=event=>{event.preventDefault();closeImport()};
+function backOrClose(){
+  if(takeFile&&$("recorder").hidden){
+    cancelImport();
+    reviewTake();
+  }else closeImport();
+}
+importer.oncancel=event=>{event.preventDefault();backOrClose()};
 $("pick").onclick=()=>picker.click();
 picker.onchange=()=>requestImport(picker.files[0]);
 $("saveFirst").onclick=saveCopy;
@@ -170,7 +183,7 @@ $("clearGuitar").onclick=()=>{
   closeImport();
   $("status").textContent="Calibration cleared for future imports.";
 };
-$("cancelFile").onclick=closeImport;
+$("cancelFile").onclick=backOrClose;
 window.addEventListener("dragover",event=>{
   if(!event.dataTransfer.types.includes("Files"))return;
   event.preventDefault();
@@ -183,7 +196,7 @@ window.addEventListener("drop",event=>{
   event.preventDefault();
   document.body.classList.remove("dragging");
   const file=event.dataTransfer.files[0];
-  if(!file||!$("progress").hidden)return;
+  if(!file||!$("progress").hidden||!$("recorder").hidden)return;
   if(importer.open)requestImport(file);
   else openRecording(file);
 });

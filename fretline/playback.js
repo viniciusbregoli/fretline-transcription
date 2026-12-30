@@ -19,16 +19,20 @@ function synthesize(expressive){
   return {samples,rate};
 }
 
-function playbackWave({samples,rate}){
+function playbackWave({samples,rate},normalize=true){
   const buffer=new ArrayBuffer(44+2*samples.length),view=new DataView(buffer);
   function text(at,s){for(let i=0;i<s.length;i++)view.setUint8(at+i,s.charCodeAt(i))}
   function u32(at,n){view.setUint32(at,n,true)}
   function u16(at,n){view.setUint16(at,n,true)}
   text(0,"RIFF");u32(4,36+2*samples.length);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,1);
   u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);text(36,"data");u32(40,2*samples.length);
-  let peak=1e-5;
-  for(const sample of samples)peak=Math.max(peak,Math.abs(sample));
-  for(let k=0;k<samples.length;k++)view.setInt16(44+2*k,samples[k]*28000/peak,true);
+  let gain=32768;
+  if(normalize){
+    let peak=1e-5;
+    for(const sample of samples)peak=Math.max(peak,Math.abs(sample));
+    gain=28000/peak;
+  }
+  for(let k=0;k<samples.length;k++)view.setInt16(44+2*k,clamp(samples[k]*gain,-32768,32767),true);
   return new Blob([buffer],{type:"audio/wav"});
 }
 

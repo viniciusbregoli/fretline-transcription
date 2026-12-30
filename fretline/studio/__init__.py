@@ -38,7 +38,7 @@ def embed(template, model):
         worker = "\n".join((ROOT / name).read_text() for name in
                            ("inference.js", "calibration.js", "decode.js", "tracking.js", "engine.js"))
         weights = json.dumps(package(model), separators=(",", ":"), allow_nan=False)
-        controls = (ROOT / "import.js").read_text()
+        controls = (ROOT / "import.js").read_text() + "\n" + (ROOT / "recorder.js").read_text()
     return (template.replace("__TRANSCRIBER__", worker)
             .replace("__WEIGHTS__", weights)
             .replace("__IMPORT_AUDIO__", controls))
