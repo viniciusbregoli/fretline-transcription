@@ -42,7 +42,7 @@ def package(network):
     return model
 
 
-def embed(template, model):
+def embed(template, model, *, library=None):
     worker = weights = controls = practice = style = ""
     if model is not None:
         worker = "\n".join((ROOT / name).read_text() for name in
@@ -52,6 +52,12 @@ def embed(template, model):
         controls = "\n".join((ROOT / name).read_text() for name in ("import.js", "recorder.js", "practice.js"))
         practice = (ROOT / "practice.html").read_text()
         style = (ROOT / "practice.css").read_text()
+    if library is not None:
+        controls += "\n" + (ROOT / "library.js").read_text()
+        practice += (ROOT / "library.html").read_text()
+        style += (ROOT / "library.css").read_text()
+        payload = json.dumps(library, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+        practice += f'<script id="libraryData" type="application/json">{payload}</script>'
     return (template.replace("__TRANSCRIBER__", worker)
             .replace("__WEIGHTS__", weights)
             .replace("__PRACTICE_DIALOG__", practice)

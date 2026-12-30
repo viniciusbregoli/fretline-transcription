@@ -122,11 +122,11 @@ def recording_data(samples, rate, notes, title, reference=None, source=None):
     return data
 
 
-def document(data, model=None, *, bank=None):
+def document(data, model=None, *, bank=None, library=None):
     from .studio import embed
 
     template = Path(__file__).with_name("player.html").read_text()
-    template = embed(template, model)
+    template = embed(template, model, library=library)
     for token, extension in (("STYLE", "css"), ("DIALOG", "html"), ("EDITOR", "js")):
         content = Path(__file__).with_name("shape." + extension).read_text()
         template = template.replace("__SHAPE_" + token + "__", content)

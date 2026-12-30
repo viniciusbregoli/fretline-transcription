@@ -1,0 +1,27 @@
+#libraryOpen,#tryLesson,#inputGuitar{min-height:30px;padding:5px 9px;font-size:12px}
+#libraryOpen{background:#1b2420;color:var(--mint);border-color:#415c4e}
+#lesson{color:var(--low);font-size:13px;margin:0 0 10px;gap:6px 12px;padding:7px 0;border-block:1px solid var(--line)}
+#lesson span{flex:1 1 210px}
+#tryLesson{color:var(--mint);background:#1c3027;border-color:#446450}
+#tryLesson kbd{color:inherit;border-color:#45654e}
+#library{width:min(490px,94%);padding:14px 19px}
+#library .row{justify-content:flex-start;gap:12px}
+#library h2{margin-right:auto;font-size:19px}
+#libraryClose{width:auto;padding:6px 10px;color:var(--low)}
+#libraryChoices{margin:11px 0 15px;display:grid;gap:5px}
+#libraryChoices button{display:grid;grid-template-columns:24px minmax(0,1fr) 76px 52px;gap:10px;padding:11px;white-space:normal;border:1px solid var(--line)}
+#libraryChoices button:hover{background:#242c27}
+#libraryChoices [aria-current]{background:#20352b;color:var(--mint);border-color:#486f58}
+#libraryChoices strong{display:block;overflow-wrap:anywhere;font-weight:500}
+#libraryChoices small{display:block;color:var(--low);margin-top:2px;font-size:12px}
+#libraryChoices time{font:11px var(--mono);color:var(--low);text-align:right}
+#libraryChoices kbd{text-align:center}
+#libraryChoices svg{width:100%;height:40px;color:var(--mint)}
+#libraryChoices [data-local] svg{color:var(--gold)}
+#library p{color:var(--low);font-size:12px;line-height:1.65;margin:12px 3px 3px}
+#import #inputGuitar{background:#1d2821;color:var(--mint);border:1px solid #486f58}
+@media(max-width:640px){
+ #libraryOpen{padding:4px 6px;font-size:11px;gap:5px}
+ #libraryChoices button{grid-template-columns:24px minmax(0,1fr) 52px}
+ #libraryChoices svg{display:none}
+}

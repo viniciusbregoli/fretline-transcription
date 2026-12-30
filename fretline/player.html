@@ -144,6 +144,7 @@ __SHAPE_STYLE__
 <header>
 <div class="brand"><svg viewBox="0 0 34 24" aria-hidden="true"><path d="M1 11h5l4-8 4 18 5-15 4 11 4-6h6" stroke-width="2.4"/></svg>Fretline</div>
 <div class="group">
+<button id="libraryOpen" hidden>Library <kbd>/</kbd></button>
 <button id="record" title="Record from a microphone or interface (N)" hidden><span class="record-dot"></span>Record <kbd>N</kbd></button>
 <button id="open" title="Open audio from this device (O)" hidden>Open audio <kbd>O</kbd></button>
 <button id="download" title="Export MIDI with pitch bends (M)">MIDI <svg viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/></svg></button>
@@ -156,6 +157,9 @@ __SHAPE_STYLE__
 <button id="tab" aria-pressed="false">Tab</button>
 <button id="curve" aria-pressed="false">Tab + pitch</button>
 </div>
+</div>
+<div class="row" id="lesson" hidden>
+<span id="listenFor"></span><button id="tryLesson"><span></span> <kbd>0</kbd></button>
 </div>
 <div class="row" id="parts" hidden>
 <div class="group" id="readings">
@@ -269,6 +273,7 @@ __SHAPE_DIALOG__
 </section>
 <p id="fileHint">Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.</p>
 <div id="leadChoice" hidden>
+<button id="inputGuitar" title="Switch between electric and acoustic transcription (A)" hidden><span></span> <kbd>A</kbd></button>
 <label>
 <input type="checkbox" id="leadMode">
 <span>Lead guitar<small>Follow bends and vibrato on one note at a time.</small></span>
@@ -309,6 +314,7 @@ const song=__RECORDING__;
 const shell=document.documentElement.cloneNode(true);
 shell.querySelector("#recording").textContent="";
 let {notes,pitch,hop,duration}=song;
+let library=null;
 const $=id=>document.getElementById(id);
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
 function clock(t){
@@ -723,6 +729,8 @@ function configureRecording(){
   for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
 
   commands.length=baseCommands;
+  song.cue=pairCue();
+  library?.configure();
   $("tone").hidden=!bank&&!song.lead;
   $("electric").hidden=$("pluck").hidden=!bank;
   $("takeSound").hidden=!song.lead;
@@ -750,7 +758,6 @@ function configureRecording(){
       ["N","Record a new take with a live tuner",()=>openRecording(null,false,true),"record"],
       ["I","Calibrate guitar strings for new imports",()=>openRecording(null,true),"instrument"]);
   }
-  song.cue=pairCue();
   $("parts").hidden=!song.partner&&!song.cue;
   $("readings").hidden=!song.partner;
   $("accompaniment").hidden=!song.partner||Boolean(song.versions);
@@ -808,13 +815,17 @@ function configureRecording(){
   updateEdits();
 }
 
-function loadRecording(data,paired=false){
+function rememberEdits(){
+  takeHistory.set(notes,{initialStrings,initialCurves,undoStack,redoStack});
+}
+
+function loadRecording(data,paired=false,resume=null){
   stopAudition();
   resetTakeSound();
-  const time=paired?audio.currentTime:0,playing=paired&&!audio.paused;
+  const time=paired?audio.currentTime:resume?.time??0,playing=paired&&!audio.paused;
   audio.pause();
   if(editing)setEditing(false);
-  if(paired)takeHistory.set(notes,{initialStrings,initialCurves,undoStack,redoStack});
+  if(paired)rememberEdits();
   for(const url of sources.values())URL.revokeObjectURL(url);
   sources.clear();
   for(const key of Object.keys(song))delete song[key];
@@ -829,10 +840,13 @@ function loadRecording(data,paired=false){
   undoStack=history?.undoStack??[];
   redoStack=history?.redoStack??[];
   if(!paired){
-    a=0;b=duration;looping=false;speed=1;mode="original";mix="single";soloString=null;
-    $("speed").textContent="1×";
-    $("loop").setAttribute("aria-pressed","false");
-    centsView=Boolean(song.lead||song.pairs);
+    a=resume?.a??0;b=resume?.b??duration;looping=resume?.looping??false;
+    speed=resume?.speed??1;mode=resume?.mode??"original";mix=resume?.mix??"single";
+    soloString=resume?.soloString??null;selected=resume?.selected??-1;
+    takeAudio=resume?.take??null;takeSound=Boolean(takeAudio);
+    $("speed").textContent=speed+"×";
+    $("loop").setAttribute("aria-pressed",looping);
+    centsView=resume?.centsView??Boolean(song.lead||song.pairs);
   }
   configureRecording();
   refreshAudio(time,playing);
@@ -852,10 +866,10 @@ __IMPORT_AUDIO__
 __SHAPE_EDITOR__
 const dialog=$("commands"),search=$("search");
 let focusBeforeDialog;
-dialog.onclose=()=>{if(!$("import").open)focusBeforeDialog?.focus()};
+dialog.onclose=()=>{if(!$("import").open&&!library?.open)focusBeforeDialog?.focus()};
 function list(){
   $("actions").replaceChildren();
-  const available=shape.open?shapeActions():canImport&&practice.open?practiceActions():commands;
+  const available=library?.open?library.actions():shape.open?shapeActions():canImport&&practice.open?practiceActions():commands;
   for(const [key,title,action] of available){
     const label=typeof title==="function"?title():title;
     if(!(label+" "+key).toLowerCase().includes(search.value.toLowerCase()))continue;
@@ -882,7 +896,7 @@ document.addEventListener("keydown",e=>{
     if(e.key==="Escape"){e.preventDefault();dialog.close()}
     return;
   }
-  if(shape.open||canImport&&practice.open)return;
+  if(shape.open||library?.open||canImport&&practice.open)return;
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;
   if(canImport&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="o"){
     e.preventDefault();openRecording();return;

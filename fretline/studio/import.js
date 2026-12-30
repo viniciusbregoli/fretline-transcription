@@ -1,5 +1,5 @@
 const importer=$("import"),picker=$("localFile");
-const studioModel=JSON.parse($("weights").textContent);
+let studioModel=JSON.parse($("weights").textContent);
 let worker=null,importId=0,pendingFile=null,returnFocus=null;
 let calibrating=false;
 
@@ -95,6 +95,7 @@ function importView(stage){
     studioModel.profile?"Open a recording with calibration":"Open a guitar recording";
   $("fileHint").textContent=practice.open?
     "Choose a recording of one note. Your performance and tab stay open. The comparison is temporary.":
+    library?"Drop a guitar recording here or choose a file. Press A to change guitars. Takes stay in this tab until you reload.":
     "Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.";
   $("fileHint").hidden=running||confirm||calibrating;
   $("calibrationHint").hidden=running||!calibrating;
@@ -109,8 +110,8 @@ function importView(stage){
 }
 $("leadMode").onchange=()=>{if($("leadMode").checked)$("pairsMode").checked=false};
 $("pairsMode").onchange=()=>{if($("pairsMode").checked)$("leadMode").checked=false};
-function openRecording(file,calibration=false,record=false,lead=song.lead,pairs=song.pairs){
-  if(importer.open||dialog.open||shape.open)return;
+function openRecording(file,calibration=false,record=false,lead=!library&&song.lead,pairs=!library&&song.pairs){
+  if(importer.open||dialog.open||shape.open||library?.open)return;
   stopAudition();
   if(practice.open)stopPractice();
   calibrating=calibration;
@@ -128,7 +129,7 @@ function requestImport(file){
   if(!file||worker)return;
   pendingFile=file;
   $("fileName").textContent=file.name;
-  if(!practice.open&&!calibrating&&hasEdits())importView("confirm");
+  if(!library&&!practice.open&&!calibrating&&hasEdits())importView("confirm");
   else startImport();
 }
 async function startImport(){
@@ -180,7 +181,8 @@ async function startImport(){
         result.midi=expressiveMidi(result);
         result.audio=await audioData(file);
         if(id!==importId)return;
-        loadRecording(result);
+        if(library)library.add(result);
+        else loadRecording(result);
         closeImport();
         $("status").textContent=notes.length+" notes detected. Press Space to listen.";
       }catch(error){fail(error.message)}
