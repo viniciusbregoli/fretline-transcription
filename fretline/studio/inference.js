@@ -83,7 +83,7 @@ function unpack(model){
         for(let k=0;k<8;k++)values[j*rows+i*8+k]=raw[i*width+j+k];
       }
     }
-    return {size,channels,width,bias:new Float32Array(bias),values,raw};
+    return {size,channels,width,dilation:layer.dilation,bias:new Float32Array(bias),values,raw};
   });
 }
 
@@ -99,23 +99,23 @@ function accelerator(model){
 }
 
 function convolve(input,time,pitches,layer,relu,fast){
-  const {size,channels,width,bias,values}=layer;
+  const {size,channels,width,dilation,bias,values}=layer;
   const output=new Float32Array(time*pitches*width);
   const padding=size>>1, stride=(pitches+2*padding)*channels;
   let source=input;
   if(padding){
-    source=new Float32Array((time+2)*stride);
+    source=new Float32Array((time+2*dilation)*stride);
     for(let t=0;t<time;t++){
       const first=t*pitches*channels;
-      source.set(input.subarray(first,first+pitches*channels),(t+1)*stride+channels);
+      source.set(input.subarray(first,first+pitches*channels),(t+dilation)*stride+channels);
     }
   }
-  if(fast&&width===32&&relu){
+  if(fast&&width%16===0&&relu){
     const memory=new Float32Array(fast.memory.buffer);
     const first=bias.length+layer.raw.length,end=first+source.length;
     if(end+output.length<=memory.length){
       memory.set(bias);memory.set(layer.raw,bias.length);memory.set(source,first);
-      fast.convolve(4*first,4*end,time,pitches,channels,size);
+      fast.convolve(4*first,4*end,time,pitches,channels,size,width,dilation);
       output.set(memory.subarray(end,end+output.length));
       return output;
     }
@@ -128,7 +128,7 @@ function convolve(input,time,pitches,layer,relu,fast){
       let a=bias[out],b=bias[out+1],c=bias[out+2],d=bias[out+3];
       let e=bias[out+4],f=bias[out+5],g=bias[out+6],h=bias[out+7];
       for(let r=0;r<size;r++){
-        const from=start+r*stride,stop=from+size*channels;
+        const from=start+r*stride*dilation,stop=from+size*channels;
         for(let i=from;i<stop;i++,weight+=8){
           const x=source[i];
           if(x===0)continue;
@@ -151,7 +151,7 @@ function predict(features,model,progress){
   const width=2*model.frequencies.length,frames=features.length/width;
   const fast=accelerator(model),layers=unpack(model),pitches=model.position.length;
   const partials=new Uint16Array(model.harmonics),count=partials.length/pitches;
-  const context=layers.reduce((n,l)=>n+(l.size>>1),0);
+  const context=layers.reduce((n,l)=>n+l.dilation,0);
   const output=new Float32Array(frames*pitches*8);
   for(let start=0;start<frames;start+=128){
     const stop=Math.min(start+128,frames),left=Math.max(0,start-context);

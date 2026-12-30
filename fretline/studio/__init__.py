@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from ..fingering import OPEN
-from ..network import PARTIALS, POSITION
+from ..network import POSITION, unpack
 from ..polyphony import THRESHOLD
 from ..spectrum import FREQUENCIES
 
@@ -16,14 +16,15 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
-def package(layers):
+def package(network):
+    layers, layout = unpack(network)
     if any(len(bias) % 8 for _, bias in layers):
         raise ValueError("The browser model needs groups of eight output channels")
-    model = dict(harmonics=PARTIALS.ravel().tolist(), frequencies=FREQUENCIES.tolist(),
+    model = dict(harmonics=layout.partials.ravel().tolist(), frequencies=FREQUENCIES.tolist(),
                  position=POSITION.tolist(), openStrings=OPEN.tolist(), threshold=THRESHOLD,
-                 layers=[dict(size=w.shape[0], channels=w.shape[2], width=w.shape[3],
+                 layers=[dict(size=w.shape[0], dilation=d, channels=w.shape[2], width=w.shape[3],
                               bias=b.tolist(), weights=encode(w.astype("<f4").tobytes()))
-                         for w, b in layers])
+                         for (w, b), d in zip(layers, layout.dilation, strict=True)])
     try:
         from wasmtime import wat2wasm
     except ImportError:
