@@ -5,11 +5,13 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from fretline.audio import read_audio
 from fretline.calibrate import calibrate
+from fretline.electric_study import comparison
 from fretline.lead import transcribe as transcribe_lead
 from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
 from fretline.player import document, recording_data
@@ -382,6 +384,54 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(p.evaluate("notes[0].string"), 3)
         p.keyboard.press("Control+z")
         self.assertEqual(p.evaluate("notes[0].string"), 4)
+
+    def test_two_tabs_share_one_recording_and_keep_their_own_edits(self):
+        old = [TimedNote(.1, 57, 4, .6)]
+        new = [TimedNote(.1, 57, 3, .6)]
+        with patch("fretline.electric_study.recording", return_value=tone()), \
+                patch("fretline.electric_study.transcribe", side_effect=[old, new]), \
+                patch("fretline.electric_study.reference", return_value={"09": new}):
+            data = comparison(Path(), None, self.model)
+        path = self.path.with_name("versions.html")
+        path.write_text(document(data, self.model))
+        p = self.page
+        p.goto(path.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("song.part"), "Electric")
+        self.assertIn("1 of 1", p.locator("#positionScore").text_content())
+        self.assertFalse(p.locator("#accompaniment").is_visible())
+        p.keyboard.press("k")
+        p.keyboard.press("l")
+        p.keyboard.press("r")
+        p.wait_for_function("audio.readyState>=2")
+        self.assertAlmostEqual(p.evaluate("audio.currentTime"), .1, delta=.002)
+        self.assertTrue(p.evaluate("looping"))
+        self.assertIn("MIDI pickup used string 3", p.locator("#difference").text_content())
+        self.assertIn("0 of 1", p.locator("#positionScore").text_content())
+        p.keyboard.press("v")
+        p.keyboard.press("4")
+        self.assertEqual(p.evaluate("mix"), "single")
+        p.keyboard.press("e")
+        self.assertEqual(p.locator("#strings .reference").get_attribute("title"), "MIDI pickup position")
+        p.keyboard.press("3")
+        p.keyboard.press("Escape")
+        self.assertIn("1 of 1", p.locator("#positionScore").text_content())
+        p.locator("#rhythmPart").click()
+        self.assertFalse(p.evaluate("undoStack.length"))
+        p.keyboard.press("Control+k")
+        p.locator("#search").fill("compact tab")
+        p.keyboard.press("Enter")
+        self.assertTrue(p.evaluate("undoStack.length"))
+        with p.expect_download() as saved:
+            p.keyboard.press("Control+s")
+        copy = self.path.with_name("paired-copy.html")
+        saved.value.save_as(copy)
+        self.assertEqual(copy.read_text().count(data["audio"]), 1)
+        p.goto(copy.as_uri())
+        self.assertEqual(p.evaluate("[song.part,notes[0].string]"), ["Compact", 3])
+        p.keyboard.press("r")
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("[song.part,notes[0].string]"), ["Electric", 3])
 
     def test_offline_wav_import_matches_python_and_saves_only_the_new_recording(self):
         p = self.page
