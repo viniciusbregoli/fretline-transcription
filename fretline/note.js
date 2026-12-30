@@ -73,7 +73,7 @@ function openNote(add){
   stopAudition();audio.pause();
   if(editing)setEditing(false);
   const t=audio.currentTime,active=current(t),index=active>=0?active:clamp(latest(t)+1,0,last);
-  correcting={index,focus,media:new Audio(),cursor:clamp(Math.round(t/hop)*hop,0,Math.max(0,duration-.05))};
+  correcting={index,focus,take:takeSound,media:new Audio(),cursor:clamp(Math.round(t/hop)*hop,0,Math.max(0,duration-.05))};
   notePanel.showModal();
   chooseNote(add);
   $("noteAdd").focus();
@@ -81,6 +81,7 @@ function openNote(add){
 
 function closeNote(){
   const {focus}=correcting;
+  takeRequest++;
   stopNote();
   correcting=null;
   notePanel.close();
@@ -125,6 +126,7 @@ function noteActions(){
     ["P","Hear the proposed phrase",()=>hearNote("notePhrase"),"notePhrase"],
     ["Enter","Apply this change",commitNote,"noteApply"]
   ];
+  if(song.lead)actions.push(["Z","Preview edits on the recorded pluck",()=>toggleTakeSound(s),"noteTake"]);
   if(s.before)actions.push(["Delete",s.remove?"Keep this note":"Remove this note",()=>{
     if(notes.length===1)return;
     s.remove=!s.remove;updateNote();
@@ -182,6 +184,8 @@ function updateNote(typing=false){
   const old=before&&before.midi!==draft.midi?nameOf(before.midi)+" → ":"";
   $("noteTitle").textContent=old+nameOf(draft.midi)+" · String "+string+" · Fret "+fret;
   $("noteMotion").textContent=pitchLabel(draft);
+  $("noteTake").hidden=!song.lead;
+  $("noteTake").setAttribute("aria-pressed",s.take);
   for(let i=1;i<=6;i++)$("noteString"+i).setAttribute("aria-pressed",string===i);
   $("noteControls").disabled=remove;
   $("noteDelete").disabled=notes.length===1;
@@ -195,7 +199,8 @@ function updateNote(typing=false){
   $("noteApply").firstElementChild.textContent=remove?"Remove":before?"Apply":"Insert";
   notePanel.toggleAttribute("data-remove",remove);
   $("noteHint").toggleAttribute("data-warning",blocked||remove);
-  $("noteHint").textContent=message||"Drag the note to move it or the right edge to stretch it. Changing string keeps the fret.";
+  $("noteHint").textContent=message||(s.take&&draft.added?"New notes use the tab instrument over the recording.":
+    "Drag the note to move it or the right edge to stretch it. Changing string keeps the fret.");
   for(const [,,fn,id] of noteActions())if(id)$(id).onclick=fn;
   drawNote();
 }
@@ -282,7 +287,17 @@ function hearNote(id){
   const n=s.draft,solo=id==="noteHear",recording=id==="noteOriginal";
   const from=solo?n.t:s.from,until=solo?n.end:s.until;
   let url=song.audio;
-  if(!recording){
+  if(!recording&&s.take){
+    const list=solo?[]:notes.filter(m=>m!==s.before);
+    const cuts=[...song.cuts||[]];
+    if(!s.remove)list.push(n);
+    else if(!s.before.added){
+      const source=recordedNote(s.before);
+      cuts.push([source.t,source.end]);
+    }
+    const plan={notes:list,cuts,range:[from,until]};
+    s.url=url=URL.createObjectURL(playbackWave(retunedTake(takeAudio,true,solo?0:null,null,plan),false));
+  }else if(!recording){
     const list=solo?[]:notes.filter(m=>m!==s.before&&m.end>from&&m.t<until);
     if(!s.remove)list.push(n);
     // Render continuing notes from their real attacks, then crop to the visible interval.
@@ -361,7 +376,7 @@ notePanel.onkeydown=e=>{
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.target.tagName==="INPUT"&&e.key!=="Enter")return;
   const key=e.key===" "?"Space":e.key==="="?"+":e.key==="Backspace"?"Delete":
-    e.key==="{"?"Shift+[":e.key==="}"?"Shift+]":e.shiftKey&&e.key.startsWith("Arrow")?"Shift+"+e.key:e.key;
+    e.key==="{"?"Shift+[":e.key==="}"?"Shift+]":e.shiftKey&&/^(Arrow|\[|\])/.test(e.key)?"Shift+"+e.key:e.key;
   const action=noteActions().find(a=>a[0].toLowerCase()===key.toLowerCase());
   if(action){
     e.preventDefault();e.stopPropagation();

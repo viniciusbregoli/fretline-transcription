@@ -82,18 +82,21 @@ function movePluck(input,rate,count,source,target){
 
 function splicePluck(output,rate,start,stop,clip=null){
   const edge=Math.max(1,Math.round(.004*rate));
-  for(let k=start;k<stop;k++){
+  for(let k=Math.max(0,start);k<Math.min(output.length,stop);k++){
     const mix=Math.min(1,(k-start)/edge,(stop-1-k)/edge);
     output[k]+=mix*((clip?.[k-start]??0)-output[k]);
   }
 }
 
-function retunedTake(take,expressive,only=null,preview=null){
+function retunedTake(take,expressive,only=null,preview=null,plan=song){
   const {samples,rate}=take;
   const at=t=>Math.min(samples.length,Math.round(t*rate));
-  const offset=only===null?0:at(notes[only].t);
-  const end=only===null?samples.length:at(notes[only].end);
-  const list=only===null?notes:[notes[only]];
+  const {notes,cuts}=plan;
+  const list=only!==null?[notes[only]]:plan.range?
+    notes.filter(n=>n.t<plan.range[1]&&n.end>plan.range[0]):notes;
+  const [from,until]=plan.range??(only===null?[0,samples.length/rate]:[notes[only].t,notes[only].end]);
+  const offset=at(list.reduce((t,n)=>Math.min(t,n.t),from));
+  const end=at(list.reduce((t,n)=>Math.max(t,n.end),until));
   const moved=n=>n.played&&(n.t!==n.played.t||n.end!==n.played.end);
   const inserted=new Map();
   for(const n of list){
@@ -114,8 +117,8 @@ function retunedTake(take,expressive,only=null,preview=null){
     // Erase old positions before placing any new ones. Read from the original
     // channel even when two plucks exchange places.
     if(only===null){
-      for(const [a,b] of song.cuts||[])splicePluck(output,rate,at(a),at(b));
-      for(const n of list)if(moved(n))splicePluck(output,rate,at(n.played.t),at(n.played.end));
+      for(const [a,b] of cuts||[])splicePluck(output,rate,at(a)-offset,at(b)-offset);
+      for(const n of notes)if(moved(n))splicePluck(output,rate,at(n.played.t)-offset,at(n.played.end)-offset);
     }
     for(const n of list){
       const start=at(n.t)-offset,stop=at(n.end)-offset;
@@ -132,7 +135,7 @@ function retunedTake(take,expressive,only=null,preview=null){
         splicePluck(output,rate,start,stop,clip);
       }else retuneNote(input,output,rate,start,stop,source.curve,target);
     }
-    return output;
+    return output.subarray(at(from)-offset,at(until)-offset);
   }
   return {samples:render(samples),right:take.right&&render(take.right),rate};
 }
@@ -155,7 +158,7 @@ function displayedPitch(index,k){
 async function toggleTakeSound(editor=null){
   if(!song.lead)return;
   const request=++takeRequest;
-  const hint=editor?$("shapeHint"):$("status");
+  const hint=editor===correcting&&editor?$("noteHint"):editor?$("shapeHint"):$("status");
   if(!takeAudio){
     hint.textContent="Reading the original take…";
     try{
@@ -170,6 +173,13 @@ async function toggleTakeSound(editor=null){
     }
   }
   if(editor){
+    if(editor===correcting){
+      const id=editor.playing;
+      editor.take=!editor.take;
+      updateNote(true);
+      if(id)hearNote(id);
+      return;
+    }
     if(editor!==shaping)return;
     const playing=!editor.media.paused,time=editor.media.currentTime;
     stopShape();
