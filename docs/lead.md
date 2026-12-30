@@ -4,9 +4,9 @@ Press **G** in a studio file to open an isolated guitar recording. **O** or **N*
 
 Click a gold marker or search for it with **Cmd+K** to loop the note. Try **1** for the recording, **2** for fixed-pitch tab and **3** for the same pluck with pitch movement. Use **S** to slow down, **P** to change the vertical scale and **Esc** to clear the loop.
 
-A rise of 100 cents is one semitone. A rate of 6 Hz means six oscillations per second. A depth of ±20 cents is an estimated 40-cent peak-to-peak swing in the strongest periodic window. The tab CSV includes depth for lead takes. The pitch CSV records each measurement relative to the initial MIDI note, including the return from a bend. The MIDI export uses a four-semitone wheel range and resets the wheel when each note ends.
+A rise of 100 cents is one semitone. A rate of 6 Hz means six oscillations per second. A depth of ±20 cents is an estimated 40-cent peak-to-peak swing in the strongest periodic window. The tab CSV includes depth for lead takes. The pitch CSV records each measurement relative to the initial MIDI note, including the return from a bend. The MIDI export resets the pitch wheel when each note ends. Its range is an octave on strings with slides and four semitones on the other strings.
 
-A rise may also be a slide. The player labels repeated changes below 3 Hz separately because they can be hard to distinguish from drift. All markers are listening suggestions. Hearing a pitch cannot prove how a hand moved.
+A [slide marker](slides.md) suggests the pitch crossed one or more frets on the same string. The player labels repeated changes below 3 Hz separately because they can be hard to distinguish from drift. All markers are listening suggestions. Hearing a pitch cannot prove how a hand moved.
 
 The [IDMT benchmark](idmt.md) checks the markers against notes labeled by technique. It counts how often the tracker finds the starting pitch and timing even when it misses the bend. The [fast bend measurements](fast-bends.md) compare two versions on those same phrases.
 

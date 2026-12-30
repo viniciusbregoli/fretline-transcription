@@ -8,11 +8,11 @@ For a first listen, try the [five-study library](docs/library.md). Press **0** t
 
 Press **,** to [read the whole tab](docs/sheet.md). **L** loops a bar, **Shift+]** extends it and **B** adds a metronome. **G** adjusts the beat grid. In the sheet, **Cmd+P** prints the tab or saves a PDF. **X** exports MusicXML for the selected guitar and **Shift+X** includes both parts of a duet.
 
-Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
+Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a motion marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
 Press **.** to [move a note, change its fret or remove it](docs/note-editing.md). Press **+** to add a missed pick. Inside the editor, **P** previews the phrase and **R** plays the recording over the same interval. **Enter** applies the edit.
 
-For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows the pitch through a bend and release and estimates vibrato rate and depth. Leave it off when strings ring together.
+For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It follows bends through release, measures vibrato and tracks [slides across frets](docs/slides.md). Leave it off when strings ring together.
 
 For a bend or vibrato against a second ringing string, press **U** for [double stops](docs/double-stops.md). When the studio finds a pair, press **Y** to loop it at half speed and **4** or **5** to hear each string of the rendered tab on its own. Use the default mode for chords.
 
@@ -136,7 +136,7 @@ uv run --no-project --python 3.12 --with-requirements requirements.txt python -m
 uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline.player --guitarset 04_BN3-119-G --title "Bossa nova in G" --output runs/bossa.html
 ```
 
-Try the last vibrato marker in the GuitarSet example. It loops the phrase near 30 seconds and switches the plot to cents relative to the detected note. Compare the recording with fixed-pitch tab and tab with pitch motion. Both synthesized takes use the same pluck sound. The latter follows measured pitch up to four semitones from each note.
+Try the last vibrato marker in the GuitarSet example. It loops the phrase near 30 seconds and switches the plot to cents relative to the detected note. Compare the recording with fixed-pitch tab and tab with pitch motion. Both synthesized takes use the same pluck sound. The latter follows measured pitch up to four semitones from each note, or an octave on a slide.
 
 | Key | Action |
 | --- | --- |
@@ -170,7 +170,7 @@ The optional interaction tests use Playwright and its Chromium headless shell. W
 
 The mint marker shows the current fingering. In GuitarSet mode an amber ring marks a different annotated position for the same pitch. The player pairs each detected note with the earliest unused annotation at that pitch within 50 ms. This comparison starts from predictions, so missed notes have no marker. Reference annotations never enter the decoder.
 
-Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. MIDI uses a four-semitone pitch wheel range. The phrase model sustains each note to the following attack or the end of the file. Neural playback uses estimated releases.
+Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. MIDI uses an octave on strings with slides and four semitones on the other strings. The phrase model sustains each note to the following attack or the end of the file. Neural playback uses estimated releases.
 
 ## Continuous pitch
 
