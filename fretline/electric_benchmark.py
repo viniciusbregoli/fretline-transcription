@@ -1,4 +1,4 @@
-"""Compare tablature to the string pickup on the twelve Guitar-TECHS P3 pieces."""
+"""Compare tablature to the string pickup on the Guitar-TECHS pieces or bending exercises."""
 
 import argparse
 from collections import Counter
@@ -7,10 +7,16 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
+import numpy as np
+
+from . import lead
 from .benchmark import matching_pairs
+from .bend_strings import check_strings
+from .calibrate import calibrate
 from .network import load_model
 from .neural_benchmark import score
-from .polyphony import TimedNote, transcribe
+from .polyphony import TimedNote, analyze, transcribe
+from .samples import plucks
 from .spectrum import RATE
 from .techs import recording
 
@@ -71,12 +77,55 @@ def evaluate(root, model, pieces, source):
     )
 
 
+def bend_counts(truth, original, revised):
+    # Match once, before examining the string, to keep the same denominator.
+    lookup = {id(n): q for q, n in matching_pairs(truth, original)}
+    counts = Counter()
+    for before, after in zip(original, revised, strict=True):
+        if not before.bend:
+            continue
+        counts["markers"] += 1
+        ref = lookup.get(id(before))
+        if ref is not None:
+            counts.update(matches=1, before=int(before.string == ref.string), after=int(after.string == ref.string),
+                          lost=int(before.string == ref.string != after.string))
+    return counts
+
+
+def bending_exercises(root, model):
+    import mido
+
+    results = {}
+    gap = np.zeros(RATE // 5, dtype=np.float32)
+    for player in ("P1", "P2"):
+        stem = f"{player}_techniques"
+        with ZipFile(root / (stem + ".zip")) as archive:
+            midi = archive.read(f"{stem}/midi/midi_Bendings.mid")
+        truth = annotations(mido.MidiFile(file=io.BytesIO(midi)))
+        for source in ("directinput", "micamp"):
+            audio = recording(root, player, source, "Bendings")
+            run = recording(root, player, source, "allsinglenotes")
+            setup = np.concatenate([np.r_[x[:2 * RATE], gap] for _, fret, x in plucks(run) if not fret])
+            modes = {}
+            for label, profile in [("automatic", None), ("calibrated", calibrate(setup, RATE))]:
+                notes, mono, pitch = analyze(audio, RATE, model, profile=profile)
+                original = lead.track(mono, notes, pitch)
+                revised = check_strings(mono, original, profile, model.string_profiles)
+                modes[label] = bend_counts(truth, original, revised)
+            results[f"{player}_{source}"] = modes
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--techs", type=Path, default=Path("data/techs"))
     parser.add_argument("--model", type=Path, default=Path("runs/neural.npz"))
+    parser.add_argument("--bends", action="store_true", help="Check string changes in the P1 and P2 bending exercises")
     args = parser.parse_args()
     model = load_model(args.model)
+    if args.bends:
+        print(json.dumps(bending_exercises(args.techs, model), indent=2))
+        return
     pieces = reference(args.techs)
     results = {source: evaluate(args.techs, model, pieces, source) for source in ("micamp", "directinput")}
     print(json.dumps(results, indent=2))

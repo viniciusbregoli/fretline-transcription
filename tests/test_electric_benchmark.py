@@ -5,6 +5,7 @@ from unittest.mock import call, patch
 import numpy as np
 
 from fretline import electric_benchmark
+from fretline.lead import LeadNote
 from fretline.polyphony import TimedNote
 from fretline.spectrum import RATE
 
@@ -14,6 +15,17 @@ def message(delta, kind="note_on", channel=0, midi=64, velocity=90):
 
 
 class ElectricBenchmarkTests(unittest.TestCase):
+    def test_bends_use_identical_pickup_matches_before_and_after(self):
+        truth = [TimedNote(.1, 62, 3, .3), TimedNote(.4, 62, 2, .6)]
+
+        def bend(t, string):
+            return LeadNote(t, 62, string, t + .2, (), 140, 0, 0)
+
+        original = [bend(.11, 2), bend(.38, 2), bend(.9, 3)]
+        revised = [bend(.11, 3), bend(.38, 3), bend(.9, 2)]
+        self.assertEqual(electric_benchmark.bend_counts(truth, original, revised),
+                         dict(markers=3, matches=2, before=1, after=1, lost=1))
+
     def test_midi_channels_are_independent_and_all_messages_advance_time(self):
         notes = electric_benchmark.annotations([
             message(.125, "control_change"),
