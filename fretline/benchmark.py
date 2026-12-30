@@ -27,12 +27,12 @@ def annotations(data):
     return sorted(notes, key=lambda n: n.time)
 
 
-def recordings(root, players):
+def recordings(root, players, parse=annotations):
     with ZipFile(root / "annotation.zip") as labels, ZipFile(root / "audio_mono-mic.zip") as audio:
         for name in sorted(labels.namelist()):
             if not name.endswith("_solo.jams") or name[:2] not in players:
                 continue
-            truth = annotations(json.loads(labels.read(name)))
+            truth = parse(json.loads(labels.read(name)))
             wav = io.BytesIO(audio.read(name.replace(".jams", "_mic.wav")))
             samples, rate = read_audio(wav)
             yield name, samples, rate, truth
