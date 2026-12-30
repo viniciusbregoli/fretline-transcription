@@ -6,9 +6,13 @@ import tempfile
 import unittest
 from importlib.util import find_spec
 
+import numpy as np
+
+from fretline.audio import read_audio
 from fretline.fingering import Note
-from fretline.player import render
+from fretline.player import document, recording_data, render
 from fretline.polyphony import TimedNote
+from fretline.samples import ATTACK, NOTES, PERIOD, load_bank
 from test_fretline import RATE, tone
 
 
@@ -93,6 +97,67 @@ class PlayerBrowserTests(unittest.TestCase):
             self.assertGreater(peak, 0.05)
         self.assertAlmostEqual(result[0][2], 220, delta=2)
         self.assertAlmostEqual(result[1][2], 247, delta=2)
+
+    def test_sampled_tab_changes_sound_on_edits_and_preserves_the_take(self):
+        # Two different waveforms for the same A on D and G make stale audio
+        # or reversed string order audible to the test.
+        bank = np.zeros((NOTES, ATTACK + PERIOD), dtype="<i2")
+        phase = np.r_[np.arange(ATTACK) * 220 / 16000, np.arange(PERIOD) / PERIOD] * (2 * np.pi)
+        bank[2 * 23 + 7] = 14000 * np.sin(phase)
+        bank[3 * 23 + 2] = 12000 * (np.sin(phase) + 0.7 * np.sin(2 * phase))
+        samples = self.root / "bank.npz"
+        credit = "</script><script>window.injected=1</script>"
+        np.savez(samples, waves=bank, credit=credit)
+        data = recording_data(tone(), RATE, [TimedNote(0.1, 57, 4, 1.0)], "Test")
+        data["notes"][0]["curve"] = [57] * 20 + [59] * 70
+        page = self.root / "guitar.html"
+        page.write_text(document(data, bank=load_bank(samples)))
+        p = self.page
+        p.goto(page.as_uri())
+        p.wait_for_function("audio.readyState >= 2")
+        self.assertFalse(p.evaluate("Boolean(window.injected)"))
+        self.assertEqual(p.locator("#credit").text_content(), credit)
+        self.assertTrue(p.locator("#tone").is_visible())
+        p.keyboard.press("2")
+        p.wait_for_function("audio.readyState>=2")
+        url = p.evaluate("audio.src")
+        wav = self.download("w", "fixed.wav")
+        fixed, rate = read_audio(str(wav))
+        self.assertIn(b"INFOICMT", wav.read_bytes())
+        self.assertIn(credit.encode(), wav.read_bytes())
+        self.assertEqual(wav.stat().st_size, 8 + int.from_bytes(wav.read_bytes()[4:8], "little"))
+        self.assertEqual(rate, 22050)
+        self.assertFalse(fixed[:rate // 10].any())
+        self.assertGreater(np.max(abs(fixed)), 0.7)
+        p.keyboard.press("e")
+        p.keyboard.press("h")
+        p.wait_for_function("previewNote&&!previewNote.paused")
+        p.keyboard.press("3")
+        p.wait_for_function("audio.readyState>=2")
+        self.assertTrue(p.evaluate("!previewNote"))
+        self.assertNotEqual(p.evaluate("audio.src"), url)
+        self.assertAlmostEqual(p.evaluate("audio.currentTime"), 0.1, delta=0.001)
+        changed, _ = read_audio(str(self.download("w", "other.wav")))
+        self.assertGreater(np.mean(abs(changed - fixed)), 0.05)
+        p.keyboard.press("Control+z")
+        restored, _ = read_audio(str(self.download("w", "restored.wav")))
+        np.testing.assert_array_equal(fixed, restored)
+        p.keyboard.press("Escape")
+        p.keyboard.press("3")
+        bent, _ = read_audio(str(self.download("w", "bent.wav")))
+        for wave, expected in [(fixed, 220), (bent, 247)]:
+            tail = wave[rate // 2:9 * rate // 10]
+            crossings = np.flatnonzero((tail[1:] >= 0) & (tail[:-1] < 0))
+            self.assertAlmostEqual(rate / np.diff(crossings).mean(), expected, delta=0.5)
+        p.keyboard.press("q")
+        self.assertTrue(p.locator("#pluck").is_disabled())
+        p.keyboard.press("q")
+        saved = self.download("Control+s", "reopen.html")
+        p.goto(saved.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        self.assertTrue(p.evaluate("useSamples && mode==='original'"))
+        self.assertEqual(p.evaluate("song.audio"), data["audio"])
+        self.assertEqual(p.evaluate("bank.frets"), 23)
 
     def test_saved_copy_reopens_with_edits_and_csv(self):
         self.open_example("</script><script>window.injected=1</script>")
