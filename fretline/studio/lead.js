@@ -1,4 +1,27 @@
 // Keep the time grid and motion tests in sync with fretline.lead.
+function continuousCycles(samples,pitch,start){
+  if(start<5||(start+5)*160>samples.length||start+5>pitch.length)return false;
+  const sample=at=>{
+    const lo=Math.floor(at);
+    return samples[lo]+(at-lo)*(samples[lo+1]-samples[lo]);
+  };
+  let lastError=0,lastEnergy=0;
+  for(let frame=start-4;frame<start+4;frame++){
+    let error=0,energy=0;
+    for(let j=0;j<160;j++){
+      const m=pitch[frame]+(pitch[frame+1]-pitch[frame])*j/160;
+      const half=sampleRate/880*2**((69-m)/12);
+      if(!(half<160))return false;
+      const center=frame*160+j,a=sample(center-half),b=sample(center+half);
+      error+=(a-b)**2;
+      energy+=a*a+b*b;
+    }
+    if(frame>start-4&&!(lastError+error<.02*(lastEnergy+energy)))return false;
+    lastError=error;lastEnergy=energy;
+  }
+  return true;
+}
+
 function risingBend(samples,pitch,level,prev,e,tuning){
   const stop=e.frame+6;
   if(e.midi<=prev.midi||e.midi-prev.midi>4||e.frame-prev.frame<10||stop>pitch.length)return false;
@@ -8,7 +31,7 @@ function risingBend(samples,pitch,level,prev,e,tuning){
     const delta=pitch[t]-pitch[t-1];
     if(!(delta>-.10&&delta<Math.min(.40,rise/5)))return false;
   }
-  if(!continuous(samples,e.frame,e.midi))return false;
+  if(!continuousCycles(samples,pitch,e.frame))return false;
   const measured=leadTrace(pitch.subarray(prev.frame,stop),level.subarray(prev.frame,stop),prev,tuning);
   return measured?.curve.length===stop-prev.frame;
 }

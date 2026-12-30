@@ -188,6 +188,29 @@ def expression(curve, midi, level):
     return bend, hz, depth
 
 
+def continuous_cycles(samples, pitch, start):
+    """Compare samples one local period apart throughout the possible pick."""
+    if start < 5 or (start + 5) * HOP > len(samples) or start + 5 > len(pitch):
+        return False
+    signal = samples[(start - 5) * HOP:(start + 5) * HOP]
+    center = np.arange(HOP, 9 * HOP)
+    curve = np.interp(center / HOP, np.arange(1, 10), pitch[start - 4:start + 5])
+    half = RATE / 880 * 2 ** ((69 - curve) / 12)
+    if not np.all(half < HOP):
+        return False
+    axis = np.arange(len(signal))
+    left = np.interp(center - half, axis, signal)
+    right = np.interp(center + half, axis, signal)
+
+    # A hammer-on can keep most of its energy. Check every 20 ms window
+    # separately so a short break in the waveform cannot hide in the sustain.
+    def energy(values):
+        blocks = (values ** 2).reshape(-1, HOP).sum(axis=1)
+        return blocks[1:] + blocks[:-1]
+
+    return bool(np.all(energy(left - right) < .02 * (energy(left) + energy(right))))
+
+
 def rising_bend(samples, pitch, level, previous, start, midi):
     """Check whether a higher attack falls inside an uninterrupted rise."""
     first, anchor, string = previous
@@ -201,7 +224,7 @@ def rising_bend(samples, pitch, level, previous, start, midi):
     # Keep the attack if any one step accounts for a fifth of the rise.
     if not (rise > 0.45 and delta.min() > -0.10 and delta.max() < min(0.40, rise / 5)):
         return False
-    if not continues_note(samples, RATE, start * HOP, midi):
+    if not continuous_cycles(samples, pitch, start):
         return False
     # A locally smooth rise may have started after a gap or on a different
     # pitch. Require the original pick to reach all the way through it.
