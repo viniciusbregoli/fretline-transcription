@@ -1,7 +1,7 @@
 const bank=JSON.parse($("soundbank").textContent);
 let useSamples=Boolean(bank),plucks=null,previewNote=null,soloString=null;
 
-function electricNote(samples,rate,start,stop,index,expressive){
+function electricNote(samples,rate,start,stop,index,expressive,preview){
   if(!plucks)plucks=new Int16Array(Uint8Array.from(atob(bank.waves),c=>c.charCodeAt(0)).buffer);
   const n=notes[index],{attack,period}=bank;
   const base=((6-n.string)*bank.frets+n.fret)*(attack+period);
@@ -15,7 +15,7 @@ function electricNote(samples,rate,start,stop,index,expressive){
     const until=Math.min(stop,start+Math.round((frame+1)*hop*rate));
     let next=ratio;
     if(expressive){
-      const pitch=pitchAt(index,first+frame+1);
+      const pitch=preview?preview[frame+1]:pitchAt(index,first+frame+1);
       if(pitch!=null&&Math.abs(pitch-n.midi)<=4)next=2**((pitch-n.midi)/12);
     }
     const change=(next-ratio)/(until-k);
@@ -48,7 +48,7 @@ function followLevel(samples,rate,start,stop,levels){
 }
 
 // The two takes share a pluck envelope so only intonation changes.
-function synthesize(expressive,only=null,string=null){
+function synthesize(expressive,only=null,string=null,preview=null){
   const from=only===null?0:notes[only].t,until=only===null?duration:end(only);
   const rate=22050, count=Math.ceil((until-from)*rate),samples=new Float32Array(count);
   notes.forEach((n,i)=>{
@@ -56,7 +56,7 @@ function synthesize(expressive,only=null,string=null){
     if(string!==null&&n.string!==string)return;
     const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((end(i)-from)*rate));
     if(useSamples){
-      electricNote(samples,rate,start,stop,i,expressive);
+      electricNote(samples,rate,start,stop,i,expressive,preview);
       if(n.levels?.length)followLevel(samples,rate,start,stop,n.levels);
       return;
     }
@@ -66,7 +66,7 @@ function synthesize(expressive,only=null,string=null){
     for(let k=start;k<stop;k++){
       const t=(k-start)/rate,frame=(from+k/rate)/hop;
       if(expressive&&k%16===0){
-        const m=pitchAt(i,Math.round(frame));
+        const m=preview?preview[Math.round(frame)-Math.round(n.t/hop)]:pitchAt(i,Math.round(frame));
         if(m!=null&&Math.abs(m-n.midi)<=4)f+=.24*(hz(m)-f);
       }
       phase+=2*Math.PI*f/rate;

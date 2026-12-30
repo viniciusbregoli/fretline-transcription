@@ -1,6 +1,7 @@
 const openStrings=[64,59,55,50,45,40];
 const positionsOnNeck=[];
 let initialStrings=notes.map(n=>n.string);
+let initialCurves=notes.map(n=>n.curve);
 let undoStack=[],redoStack=[];
 const takeHistory=new WeakMap();
 let editing=false, shown=-1;
@@ -26,8 +27,12 @@ function changeSet(index,string){
   return changes;
 }
 
+function edited(n,i){
+  return n.string!==initialStrings[i]||n.curve!==initialCurves[i];
+}
+
 function updateEdits(){
-  const count=notes.filter((n,i)=>n.string!==initialStrings[i]).length;
+  const count=notes.filter(edited).length;
   $("changes").textContent=count?count+(count===1?" edit":" edits"):"";
   $("undo").disabled=!undoStack.length;
   $("redo").disabled=!redoStack.length;
@@ -43,8 +48,8 @@ function updateEdits(){
 
 function hasEdits(){
   const companion=song.partner?.notes,other=takeHistory.get(companion);
-  return notes.some((n,i)=>n.string!==initialStrings[i])||
-    Boolean(other&&companion.some((n,i)=>n.string!==other.initialStrings[i]));
+  return notes.some(edited)||Boolean(other&&companion.some((n,i)=>
+    n.string!==other.initialStrings[i]||n.curve!==other.initialCurves[i]));
 }
 
 function setEditing(open){
@@ -94,19 +99,27 @@ function showPositions(index){
   }
 }
 
-function applyPosition(changes,undo=false){
+function applyEdit(changes,undo=false){
+  const pitchChange=changes[0].pitch;
   for(const change of changes){
     const note=notes[change.index];
-    note.string=undo?change.before:change.after;
-    note.fret=note.midi-openStrings[note.string-1];
+    const value=undo?change.before:change.after;
+    if(change.pitch){
+      Object.assign(note,value);
+      if(!value.measured)delete note.measured;
+      if(value.depth==null)delete note.depth;
+    }else{
+      note.string=value;
+      note.fret=note.midi-openStrings[note.string-1];
+    }
   }
   if(independent)song.midi=expressiveMidi(song);
-  if(song.pairs&&song.cue){
-    const index=song.cue.strings.indexOf(soloString);
+  if(pitchChange||song.pairs&&song.cue){
+    const index=song.cue?.strings.indexOf(soloString);
     configureRecording();
     if(index>=0)soloString=song.cue?.strings[index]??null;
   }
-  if(useSamples||soloString||song.cue)clearRenderedTab();
+  if(pitchChange||useSamples||soloString||song.cue)clearRenderedTab();
   shown=-1;
   updateEdits();
   draw();
@@ -128,7 +141,7 @@ function chooseString(string){
   $("status").textContent=changes.length>1?"Swapped the overlapping notes.":"";
   undoStack.push(changes);
   redoStack.length=0;
-  applyPosition(changes);
+  applyEdit(changes);
 }
 
 function moveHistory(forward){
@@ -137,7 +150,7 @@ function moveHistory(forward){
   (forward?undoStack:redoStack).push(edit);
   audio.pause();
   selectNote(edit[0].index);
-  applyPosition(edit,!forward);
+  applyEdit(edit,!forward);
 }
 
 $("neck").onclick=e=>{

@@ -98,7 +98,7 @@ function importView(stage){
 $("leadMode").onchange=()=>{if($("leadMode").checked)$("pairsMode").checked=false};
 $("pairsMode").onchange=()=>{if($("pairsMode").checked)$("leadMode").checked=false};
 function openRecording(file,calibration=false,record=false,lead=song.lead,pairs=song.pairs){
-  if(importer.open||dialog.open)return;
+  if(importer.open||dialog.open||shape.open)return;
   stopAudition();
   if(practice.open)stopPractice();
   calibrating=calibration;

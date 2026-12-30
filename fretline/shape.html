@@ -1,0 +1,54 @@
+<dialog id="shape" aria-labelledby="shapeTitle">
+<div class="row">
+<span class="small">Shape pitch</span>
+<div class="group">
+<button id="shapePrevious">Prev <kbd>J</kbd></button>
+<button id="shapeNext">Next <kbd>K</kbd></button>
+<button id="shapeClose">Close <kbd>Esc</kbd></button>
+</div>
+</div>
+<div class="row" id="shapeHeading">
+<h2 id="shapeTitle"></h2><span id="shapeMotion" class="readout"></span>
+</div>
+<div class="row">
+<div class="group" id="shapeLegend">
+<span><i class="dot"></i> Before</span><span><i class="dot"></i> Preview</span>
+</div>
+<span id="shapeDuration" class="readout"></span>
+</div>
+<canvas id="shapePlot" role="img" aria-label="Pitch in cents above the fret before and after the proposed edit"></canvas>
+<div class="row" id="shapeListen">
+<div class="group">
+<button id="shapeBefore">Before <kbd>1</kbd></button>
+<button id="shapeAfter">Preview <kbd>2</kbd></button>
+<button id="shapeLoop">Loop <kbd>L</kbd></button>
+</div>
+<span id="shapeSound"></span>
+</div>
+<div id="shapeControls">
+<div class="row">
+<label for="shapeAmount" id="amountLabel"></label>
+<output id="amountReadout" for="shapeAmount"></output>
+</div>
+<input type="range" min="0" max="200" value="100" step="1" id="shapeAmount">
+<div class="group">
+<button id="shapeRestore">As played <kbd>M</kbd></button>
+<button id="shapeFlat"><span>Straight</span> <kbd>0</kbd></button>
+<button id="shapeLayer" hidden>Layer vibrato <kbd>A</kbd></button>
+<button id="shapeHalf">Half step <kbd>H</kbd></button>
+<button id="shapeWhole">Whole step <kbd>W</kbd></button>
+</div>
+</div>
+<div class="row">
+<div class="group">
+<button id="shapeCopy">Copy pitch <kbd>C</kbd></button>
+<button id="shapePaste">Use copy <kbd>V</kbd></button>
+</div>
+<button id="shapeApply">Apply <kbd>Enter</kbd></button>
+</div>
+<p id="shapeHint" role="status"></p>
+<div class="row" id="shapeKeys">
+<span><kbd>Space</kbd> Listen &nbsp; <kbd>−</kbd> <kbd>+</kbd> Amount</span>
+<span><kbd>?</kbd> Keys</span>
+</div>
+</dialog>

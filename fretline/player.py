@@ -127,6 +127,9 @@ def document(data, model=None, *, bank=None):
 
     template = Path(__file__).with_name("player.html").read_text()
     template = embed(template, model)
+    for token, extension in (("STYLE", "css"), ("DIALOG", "html"), ("EDITOR", "js")):
+        content = Path(__file__).with_name("shape." + extension).read_text()
+        template = template.replace("__SHAPE_" + token + "__", content)
     playback = "\n".join(Path(__file__).with_name(name).read_text() for name in ("levels.js", "playback.js"))
     template = template.replace("__PLAYBACK__", playback)
     template = template.replace("__FINGERING_EDITOR__", Path(__file__).with_name("editor.js").read_text())

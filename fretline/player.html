@@ -118,6 +118,7 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 #tone button{font-size:12px;min-height:30px;padding:5px 9px}
 #tone button[aria-pressed=true]{background:#1c2821;color:var(--mint);border-color:#415f4e}
 __PRACTICE_STYLE__
+__SHAPE_STYLE__
 @media(min-width:760px) and (max-height:900px){
  main{padding:14px 24px}.track{margin:8px 0}h1{font-size:30px;margin:4px 0}
  #wave{height:40px}#transport{padding:7px 0 10px}.caption{padding:7px 12px}
@@ -203,6 +204,7 @@ __PRACTICE_STYLE__
 <span class="small">Fretboard <span id="position"></span></span><span id="technique" class="readout"></span>
 <div id="editbar">
 <span id="changes" role="status"></span>
+<button id="shapeOpen" hidden>Shape pitch <kbd>X</kbd></button>
 <button id="edit" aria-pressed="false" aria-controls="positions">Edit string <kbd>E</kbd></button>
 <button id="undo" title="Undo (Cmd+Z)" disabled>Undo</button>
 <button id="redo" title="Redo (Cmd+Shift+Z)" disabled>Redo</button>
@@ -233,6 +235,7 @@ __PRACTICE_STYLE__
 </footer>
 <p id="credit" hidden></p>
 __PRACTICE_DIALOG__
+__SHAPE_DIALOG__
 <dialog id="commands" aria-label="Commands">
 <div class="row"><h2>Commands</h2><button id="close">Esc</button></div>
 <input type="search" id="search" aria-label="Find a command" placeholder="Find a command" autofocus>
@@ -345,7 +348,8 @@ function current(t){
   if(selected>=0&&Math.abs(t-notes[selected].t)<.002)return selected;
   const active=sounding(t);
   if(song.pairs){
-    const moving=active.find(i=>notes[i].bend)??active.find(i=>notes[i].vibrato);
+    const moving=active.find(i=>notes[i].bend||notes[i].measured?.bend)??
+      active.find(i=>notes[i].vibrato||notes[i].measured?.vibrato);
     if(moving!=null)return moving;
   }
   return active.at(-1)??-1;
@@ -530,6 +534,7 @@ function neck(i,t){
   }
 }
 function tag(n){
+  if(n.measured)return "Edited · "+(pitchLabel(n)||"Pitch curve");
   const motion=n.vibrato<3?"Slow motion? ":"Vibrato? ";
   const depth=n.depth?" ±"+n.depth+"¢":"";
   return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?motion+n.vibrato+" Hz"+depth:""].filter(Boolean).join(" · ");
@@ -621,14 +626,15 @@ function pairCue(){
   // Both readings of a comparison need the same loop, even if one missed the bend.
   const take=song.pairs?song:song.partner;
   if(!take?.pairs||(song.partner&&!song.versions))return;
-  const moving=take.notes.filter(n=>n.paired&&(n.bend||n.vibrato));
-  moving.sort((a,b)=>b.bend-a.bend||b.depth-a.depth);
+  const moving=take.notes.filter(n=>n.paired&&(n.bend||n.vibrato||n.measured?.bend||n.measured?.vibrato));
+  const span=n=>Math.max(n.bend,n.measured?.bend||0);
+  moving.sort((a,b)=>span(b)-span(a)||b.depth-a.depth);
   for(const n of moving){
     const other=take.notes.filter(m=>m!==n&&m.t<=n.t+.06&&m.end>n.t+.05);
     if(other.length!==1||other[0].string===n.string)continue;
     const held=other[0];
     return {time:n.t,end:n.end,strings:[n.string,held.string],pitches:[n.midi,held.midi],
-      peak:n.midi+n.bend/100,kind:n.bend?"bend":"vibrato"};
+      peak:n.midi+span(n)/100,kind:span(n)?"bend":"vibrato"};
   }
 }
 function cueBend(){
@@ -646,10 +652,11 @@ function download(file,url){
   link.href=url;link.download=song.title+"."+file;link.click();
 }
 function tabCSV(){
+  const depth=song.lead||song.pairs||notes.some(n=>n.measured&&n.depth);
   const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",
-    ...(independent?[n.end]:[]),...(song.lead||song.pairs?[n.depth||""]:[])].join(","));
+    ...(independent?[n.end]:[]),...(depth?[n.depth||""]:[])].join(","));
   const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"")+
-    (song.lead||song.pairs?",possible_vibrato_depth_cents":"");
+    (depth?",possible_vibrato_depth_cents":"");
   saveRows("csv",[header,...rows]);
 }
 function saveRows(name,rows){
@@ -673,8 +680,8 @@ function pitchCSV(){
 }
 const commands=[
   ["E","Edit string",()=>setEditing(!editing),"edit"],
-  ["Cmd+Z","Undo position change",()=>moveHistory(false),"undo"],
-  ["Cmd+Shift+Z","Redo position change",()=>moveHistory(true),"redo"],
+  ["Cmd+Z","Undo edit",()=>moveHistory(false),"undo"],
+  ["Cmd+Shift+Z","Redo edit",()=>moveHistory(true),"redo"],
   ["Cmd+S","Save a playable copy",saveCopy,"save"],
   ["M","Export expressive MIDI",()=>download("mid","data:audio/midi;base64,"+song.midi),"download"],
   ["T","Export tab CSV",tabCSV,"saveTab"],
@@ -723,6 +730,8 @@ function configureRecording(){
   }
   $("savePitch").hidden=!independent;
   if(independent)commands.push(["C","Export pitch curves by string",pitchCSV,"savePitch"]);
+  $("shapeOpen").hidden=!independent||!notes.some(canShape);
+  if(!$("shapeOpen").hidden)commands.push(["X","Shape or copy a pitch curve",()=>openShape(),"shapeOpen"]);
   $("open").hidden=!canImport;
   $("record").hidden=!canImport;
   $("standard").hidden=canImport;
@@ -799,7 +808,7 @@ function loadRecording(data,paired=false){
   const time=paired?audio.currentTime:0,playing=paired&&!audio.paused;
   audio.pause();
   if(editing)setEditing(false);
-  if(paired)takeHistory.set(notes,{initialStrings,undoStack,redoStack});
+  if(paired)takeHistory.set(notes,{initialStrings,initialCurves,undoStack,redoStack});
   for(const url of sources.values())URL.revokeObjectURL(url);
   sources.clear();
   for(const key of Object.keys(song))delete song[key];
@@ -810,6 +819,7 @@ function loadRecording(data,paired=false){
   selected=shown=-1;
   const history=takeHistory.get(notes);
   initialStrings=history?.initialStrings??notes.map(n=>n.string);
+  initialCurves=history?.initialCurves??notes.map(n=>n.curve);
   undoStack=history?.undoStack??[];
   redoStack=history?.redoStack??[];
   if(!paired){
@@ -833,12 +843,14 @@ function switchPart(){
 }
 
 __IMPORT_AUDIO__
+__SHAPE_EDITOR__
 const dialog=$("commands"),search=$("search");
 let focusBeforeDialog;
 dialog.onclose=()=>{if(!$("import").open)focusBeforeDialog?.focus()};
 function list(){
   $("actions").replaceChildren();
-  for(const [key,label,action] of canImport&&practice.open?practiceActions():commands){
+  const available=shape.open?shapeActions():canImport&&practice.open?practiceActions():commands;
+  for(const [key,label,action] of available){
     if(!(label+" "+key).toLowerCase().includes(search.value.toLowerCase()))continue;
     const button=document.createElement("button");button.textContent=label;
     if(key){
@@ -863,7 +875,7 @@ document.addEventListener("keydown",e=>{
     if(e.key==="Escape"){e.preventDefault();dialog.close()}
     return;
   }
-  if(canImport&&practice.open)return;
+  if(shape.open||canImport&&practice.open)return;
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;
   if(canImport&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="o"){
     e.preventDefault();openRecording();return;
