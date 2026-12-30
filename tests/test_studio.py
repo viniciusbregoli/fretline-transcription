@@ -104,7 +104,10 @@ class StudioTests(unittest.TestCase):
             with self.subTest(architecture=architecture):
                 self.check_worker(architecture)
 
-    def check_worker(self, architecture):
+    def test_ensemble_worker_combines_different_input_grids(self):
+        self.check_worker("extended", Network(fundamental_model()))
+
+    def check_worker(self, architecture, second=None):
         layout = LAYOUTS[architecture]
         rng = np.random.default_rng(42)
         layers = []
@@ -115,7 +118,7 @@ class StudioTests(unittest.TestCase):
             kernel = rng.normal(0, 1 / np.sqrt(size * size * channels), shape).astype("f")
             layers.append((kernel, rng.normal(0, .05, width).astype("f")))
             channels = width
-        model = Network(layers, architecture)
+        model = Network(layers, architecture, second=second)
         # Exercise the worker across the 128-frame boundary and both file ends.
         features = (np.arange(139 * 648, dtype="f").reshape(139, 648) % 71) / 13
         expected = predict(features, model)[[0, 93, 126, 127, 128, 129, 138]]
@@ -128,7 +131,12 @@ class StudioTests(unittest.TestCase):
               for(const fast of model.simd?[true,false]:[false]){
                 if(!fast)delete model.simd;
                 if(Boolean(accelerator(model))!==fast)throw new Error("Unexpected convolution backend");
-                const y=predict(x,model,()=>{});
+                let last=0;
+                const y=predict(x,model,f=>{
+                  if(f<last||f>1)throw new Error("Invalid progress");
+                  last=f;
+                });
+                if(last!==1)throw new Error("Missing completion");
                 modes.push([0,93,126,127,128,129,138].map(i=>Array.from(y.slice(i*47*8,(i+1)*47*8))));
               }
               self.postMessage(modes);

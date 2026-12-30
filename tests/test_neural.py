@@ -5,6 +5,7 @@ import unittest
 
 import numpy as np
 
+from fretline.ensemble import combine
 from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, load_model, predict
 from fretline.neural_benchmark import score, targets, timed_annotations
 from fretline.polyphony import TimedNote, decode
@@ -56,6 +57,35 @@ class SpectrumTests(unittest.TestCase):
 
 
 class NetworkTests(unittest.TestCase):
+    def test_ensemble_averages_before_decoding_and_keeps_all_training_players(self):
+        with tempfile.TemporaryDirectory() as d:
+            first, second, result = (Path(d) / name for name in ["first.npz", "second.npz", "both.npz"])
+            arrays = {f"{key}{i}": value for i, layer in enumerate(example_layers())
+                      for key, value in zip(("weight", "bias"), layer, strict=True)}
+            profiles = np.full((2, 6), 0.2)
+            np.savez(first, **arrays, training_players=["00", "01"])
+            arrays["weight1"] *= -1
+            np.savez(second, **arrays, training_players=["01", "02"], string_profiles=profiles)
+            combine(first, second, result)
+            with np.load(result) as data:
+                self.assertEqual(data["training_players"].tolist(), ["00", "01", "02"])
+            model = load_model(result)
+            np.testing.assert_array_equal(model.string_profiles, profiles)
+            features = np.random.default_rng(13).random((131, 648), dtype=np.float32)
+            one, two = (predict(features, load_model(path)) for path in [first, second])
+            self.assertFalse(np.allclose(one, two))
+            np.testing.assert_allclose(predict(features, model), (one + two) / 2)
+            with self.assertRaises(FileExistsError):
+                combine(first, second, result)
+            with self.assertRaisesRegex(ValueError, "individual networks"):
+                combine(first, result, Path(d) / "nested.npz")
+            np.savez(first, **arrays, string_profiles=profiles * 2, training_players=["00"])
+            with self.assertRaisesRegex(ValueError, "matching string profiles"):
+                combine(first, second, Path(d) / "conflict.npz")
+            np.savez(first, **arrays)
+            with self.assertRaisesRegex(ValueError, "training players"):
+                combine(first, second, Path(d) / "missing.npz")
+
     def test_temporal_context_reaches_nine_frames_across_a_batch_boundary(self):
         layout = LAYOUTS["temporal"]
         layers = []
