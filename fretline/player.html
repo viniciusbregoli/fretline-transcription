@@ -176,8 +176,13 @@ const hz=m=>440*2**((m-69)/12);
 const mint="#9ef3c4", gold="#ffc478", dim="#89948e", grid="#303833";
 const tuning=["e","B","G","D","A","E"];
 const last=notes.length-1;
-const end=i=>notes[i+1]?.t??duration;
-function current(t){
+const independent=notes[0].end!=null;
+const end=i=>notes[i].end??notes[i+1]?.t??duration;
+const pitchAt=(i,k)=>independent?notes[i]?.curve[k-Math.round(notes[i]?.t/hop)]:pitch[k];
+const ringingUntil=[],tabHits=[];
+for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
+let selected=-1;
+function latest(t){
   let lo=0,hi=notes.length;
   while(lo<hi){
     const mid=(lo+hi)>>1;
@@ -186,6 +191,20 @@ function current(t){
   }
   return lo-1;
 }
+function firstRinging(t){
+  let i=latest(t);
+  while(i>0&&ringingUntil[i-1]>t)i--;
+  return Math.max(i,0);
+}
+function sounding(t){
+  const result=[];
+  for(let i=firstRinging(t);i<=last&&notes[i].t<=t;i++)if(end(i)>t)result.push(i);
+  return result;
+}
+function current(t){
+  if(selected>=0&&Math.abs(t-notes[selected].t)<.002)return selected;
+  return sounding(t).at(-1)??-1;
+}
 document.title=song.title+" | Fretline";
 $("title").textContent=song.title;
 $("detail").textContent=notes.length+" notes · "+(song.source||"6 strings");
@@ -193,6 +212,7 @@ $("duration").textContent=clock(duration);
 const audio=new Audio(song.audio);
 let mode="original", speed=1, a=0, b=duration, looping=false, animation, origin=0, scale=1;
 const sources={original:song.audio};
+__MIDI_WRITER__
 __FINGERING_EDITOR__
 
 // Synthesize both takes from the same pluck envelope so only intonation changes.
@@ -204,22 +224,26 @@ function synthesize(expressive){
   function u16(at,n){view.setUint16(at,n,true)}
   text(0,"RIFF");u32(4,36+2*count);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,1);
   u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);text(36,"data");u32(40,2*count);
+  const mix=new Float32Array(count);
   notes.forEach((n,i)=>{
     const start=Math.round(n.t*rate), stop=Math.min(count,Math.round(end(i)*rate));
     let phase=0, f=hz(n.midi);
     for(let k=start;k<stop;k++){
       const t=(k-start)/rate, frame=k/rate/hop;
       if(expressive && k%16===0){
-        const m=pitch[Math.round(frame)];
+        const m=pitchAt(i,Math.round(frame));
         // Do not turn an octave error into a pitch dive in the replay.
         if(m!=null && Math.abs(m-n.midi)<=4)f+=0.24*(hz(m)-f);
       }
       phase+=2*Math.PI*f/rate;
       const envelope=Math.min(1,t*280,(stop-k)/rate*75)*Math.exp(-2.9*t);
       const overtone=(0.44*Math.sin(2*phase)+0.27*Math.sin(3*phase)+0.1*Math.sin(5*phase))*Math.exp(-7*t);
-      view.setInt16(44+2*k,12800*envelope*(Math.sin(phase)+overtone),true);
+      mix[k]+=envelope*(Math.sin(phase)+overtone);
     }
   });
+  let peak=2;
+  for(const sample of mix)peak=Math.max(peak,Math.abs(sample));
+  for(let k=0;k<count;k++)view.setInt16(44+2*k,mix[k]*28000/peak,true);
   return URL.createObjectURL(new Blob([buffer],{type:"audio/wav"}));
 }
 function selectMode(id){
@@ -277,13 +301,14 @@ function changeView(){
 }
 function roll(t,active){
   const {ctx,w,h,line,label,dot}=canvas("roll"), left=34;
+  tabHits.length=0;
   scale=Math.max(180,(w-left)/5);
   const span=(w-left)/scale;
   origin=clamp(t-0.32*span,0,Math.max(0,duration-span));
-  const low=centsView?-120:bottom,high=centsView?250:topPitch;
+  const low=centsView?-120:bottom,high=centsView?350:topPitch;
   const x=s=>left+(s-origin)*scale, y=m=>18+(high-m)/(high-low)*(h*.36-18);
   const sy=s=>h*.51+(s-1)*(h*.085);
-  const first=Math.max(0,current(origin)), stop=Math.min(last,current(origin+span)+1);
+  const first=firstRinging(origin), stop=Math.min(last,latest(origin+span)+1);
   for(let i=1;i<=6;i++){
     line(left,sy(i),w,sy(i),"#424c46",0.7+i*.13);
     label(tuning[i-1],16,sy(i),dim,12);
@@ -301,37 +326,46 @@ function roll(t,active){
     const n=notes[i],p=x(n.t),q=x(end(i));
     line(p,y(centsView?0:n.midi),Math.max(p,q-4),y(centsView?0:n.midi),i===active?"#7caa92":"#44594e",4);
   }
-  let prev=null,idx=-1;
-  for(let k=Math.floor(origin/hop);k<Math.min(pitch.length,(origin+span)/hop);k++){
-    const note=current(k*hop);
-    if(centsView&&note!==idx)prev=null;
-    idx=note;
-    const m=centsView&&pitch[k]!=null&&idx>=0?(pitch[k]-notes[idx].midi)*100:pitch[k];
-    if(m==null||m<low||m>high||(centsView&&idx<0)){prev=null;continue}
-    if(prev!=null&&Math.abs(m-prev)<(centsView?80:2.5))line(x((k-1)*hop),y(prev),x(k*hop),y(m),gold,1.9);
-    prev=m;
+  for(let i=first;i<=stop;i++){
+    const n=notes[i];
+    const firstFrame=Math.max(Math.round(n.t/hop),Math.floor(origin/hop));
+    const lastFrame=Math.min(Math.round(end(i)/hop),(origin+span)/hop);
+    let prev=null;
+    for(let k=firstFrame;k<lastFrame;k++){
+      const raw=pitchAt(i,k),m=centsView?(raw-n.midi)*100:raw;
+      if(raw==null||m<low||m>high){prev=null;continue}
+      if(prev!=null&&Math.abs(m-prev)<(centsView?80:2.5)){
+        line(x((k-1)*hop),y(prev),x(k*hop),y(m),i===active?gold:"#cc9e65",i===active?2.2:1.45);
+      }
+      prev=m;
+    }
   }
   const px=x(t);
   line(px,0,px,h,mint,1.4);
-  const raw=pitch[Math.round(t/hop)];
+  const raw=pitchAt(active,Math.round(t/hop));
   const measured=centsView?(raw!=null&&active>=0?(raw-notes[active].midi)*100:null):raw;
   if(measured!=null&&measured>=low&&measured<=high)dot(px,y(measured),4,gold);
   const occupied=Array(7).fill(-Infinity);
   for(let i=first;i<=stop;i++){
-    const n=notes[i],v=sy(n.string),on=i===active;
+    const n=notes[i],v=sy(n.string),on=n.t<=t&&t<end(i);
+    if(end(i)<origin)continue;
     const width=n.fret>=10?21:16;
     const p=Math.max(x(n.t),occupied[n.string]+width/2);
     occupied[n.string]=p+width/2;
+    if(independent&&x(end(i))>p+width/2)line(p,v,x(end(i))-2,v,on?"#79b995":"#4f695a",3);
+    tabHits.push({x:p,y:v,index:i});
     if(n.bend||n.vibrato)label(n.bend?"↗":"~",p,v-15,gold,14,600);
 
-    ctx.fillStyle=on?mint:"#151917";ctx.beginPath();ctx.roundRect(p-width/2,v-10,width,20,4);ctx.fill();
+    ctx.fillStyle=on?mint:"#151917";ctx.beginPath();ctx.roundRect(p-width/2,v-8.5,width,17,4);ctx.fill();
+    if(i===active&&independent){ctx.strokeStyle=gold;ctx.lineWidth=1.5;ctx.stroke()}
     label(n.fret,p,v+0.5,on?"#101712":i<active?"#98aca1":"#f5f4e9",13,650);
   }
   ctx.restore();
 }
-function neck(i,delta){
+function neck(i,t){
   positionsOnNeck.length=0;
   const {ctx,w,h,line,label,dot}=canvas("neck"),n=notes[i];
+  const ringing=sounding(t);
   const gap=(h-58)/5,top=24, start=38;
   const count=w<540?11:22;
   const base=clamp((n?.fret??1)-6,0,22-count);
@@ -347,13 +381,20 @@ function neck(i,delta){
     }
     if(marker||f===n?.fret||count<22)label(f,pos(f),h-10,f===n?.fret?mint:dim,11);
   }
-  const movement=n?.fret&&Math.abs(delta)<=350?clamp(delta/200,-0.35,1)*gap*0.5*(n.string>3?1:-1):0;
+  function movement(k){
+    const note=notes[k],pitch=pitchAt(k,Math.round(t/hop));
+    if(!note.fret||pitch==null||editing)return 0;
+    return clamp((pitch-note.midi)/2,-0.35,1)*gap*0.5*(note.string>3?1:-1);
+  }
   tuning.forEach((s,j)=>{
-    label(s,10,top+j*gap,n?.string===j+1?mint:dim,12);
+    const k=ringing.find(index=>notes[index].string===j+1);
+    const note=notes[k];
+    label(s,10,top+j*gap,note?mint:dim,12);
     const y=top+j*gap;
-    if(n?.string===j+1){
-      line(22,y,pos(n.fret),y+movement,"#80bb9a",.7+j*.24);
-      line(pos(n.fret),y+movement,w-12,y,"#80bb9a",.7+j*.24);
+    if(note&&(note.fret===0||(note.fret>base&&note.fret<=base+count))){
+      const bend=movement(k);
+      line(22,y,pos(note.fret),y+bend,"#80bb9a",.7+j*.24);
+      line(pos(note.fret),y+bend,w-12,y,"#80bb9a",.7+j*.24);
     }else line(22,y,w-12,y,"#69716c",.7+j*.24);
   });
   if(!n)return;
@@ -361,6 +402,7 @@ function neck(i,delta){
   if(editing){
     for(const {string,fret} of alternatives(n.midi)){
       if(fret!==0&&(fret<=base||fret>base+count))continue;
+      if(!changeSet(i,string).length)continue;
       const u=pos(fret),v=top+(string-1)*gap;
       positionsOnNeck.push({u,v,string});
       if(string===n.string)continue;
@@ -371,18 +413,18 @@ function neck(i,delta){
     const q=pos(actual.fret),v=top+(actual.string-1)*gap;
     dot(q,v,11,gold);dot(q,v,9,"#1b211f");label(actual.fret,q,v,gold,11,600);
   }
-  for(let k=editing?i:Math.max(i-3,0);k<=i;k++){
-    const p=notes[k],u=pos(p.fret),v=top+(p.string-1)*gap+(k===i?movement:0);
-    if(p.fret<=base&&p.fret!==0)continue;
-    if(k<i){dot(u,v,6,"#9ef3c435");continue}
-    dot(u,v,16,"#9ef3c41c");dot(u,v,11,mint);label(p.fret,u,v,"#0b2217",12,700);
+  for(const k of ringing){
+    const p=notes[k],u=pos(p.fret),v=top+(p.string-1)*gap+movement(k);
+    if((p.fret<=base||p.fret>base+count)&&p.fret!==0)continue;
+    if(k===i)dot(u,v,15,"#9ef3c42a");
+    dot(u,v,Math.min(gap/2-0.7,k===i?11:9),k===i?mint:"#82b398");label(p.fret,u,v,"#0b2217",12,700);
   }
 }
 function tag(n){
   return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?"Vibrato? "+n.vibrato+" Hz":""].filter(Boolean).join(" · ");
 }
 function draw(){
-  const t=audio.currentTime,i=current(t),n=notes[i],m=pitch[Math.round(t/hop)];
+  const t=audio.currentTime,i=current(t),n=notes[i],m=pitchAt(i,Math.round(t/hop));
   $("time").textContent=clock(t);
   $("current").textContent=n?nameOf(n.midi):"";
   $("frequency").textContent=m==null?"":hz(m).toFixed(1)+" Hz";
@@ -393,7 +435,7 @@ function draw(){
   if(editing)showPositions(i);
   if(song.reference){
     const ref=song.reference[i];
-    $("difference").textContent=!n?"Waiting for first note":!ref?"No matching pitch within 50 ms":
+    $("difference").textContent=!n?(t<notes[0].t?"Waiting for first note":"Rest"):!ref?"No matching pitch within 50 ms":
       ref.string===n.string?"GuitarSet agrees on this position":
       "Same pitch · GuitarSet used string "+ref.string+", fret "+ref.fret;
     $("difference").style.color=n&&ref?.string!==n.string?gold:dim;
@@ -402,17 +444,22 @@ function draw(){
     $(key).setAttribute("aria-valuemax",duration);
     $(key).setAttribute("aria-valuenow",t.toFixed(2));
   }
-  waveform(t);roll(t,i);neck(i,delta);
+  waveform(t);roll(t,i);neck(i,t);
 }
 function tick(){
   if(audio.paused)return;
   if(looping&&audio.currentTime>=b)audio.currentTime=a;
   draw();animation=requestAnimationFrame(tick);
 }
-function seek(t){
+function seek(t,index=-1){
+  selected=index;
   if(looping&&(t<a||t>b))setLoop(false);
   audio.currentTime=clamp(t,0,duration);
   draw();
+}
+function selectNote(i){
+  audio.pause();
+  seek(notes[i].t,i);
 }
 function play(){
   if(editing)setEditing(false);
@@ -445,8 +492,9 @@ function setB(){
   setLoop(true);seek(a);
 }
 function step(dir){
-  const i=current(audio.currentTime+.001);
-  seek(notes[clamp(i+dir,0,last)].t);
+  const i=current(audio.currentTime),prior=latest(audio.currentTime);
+  const next=i>=0?i+dir:prior+(dir>0?1:0);
+  selectNote(clamp(next,0,last));
 }
 function changeSpeed(){
   speed=speed===1?.75:speed===.75?.5:1;
@@ -458,8 +506,8 @@ function download(file,url){
   link.href=url;link.download=song.title+"."+file;link.click();
 }
 function tabCSV(){
-  const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||""].join(","));
-  const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz";
+  const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",...(independent?[n.end]:[])].join(","));
+  const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"");
   download("csv","data:text/csv;charset=utf-8,"+encodeURIComponent([header,...rows].join("\n")));
 }
 const commands=[
@@ -488,10 +536,11 @@ const commands=[
 if(song.reference){
   $("compare").hidden=false;
   commands.push(["D","Next difference",()=>{
-    const different=notes.filter((n,i)=>song.reference[i]?.string!==n.string);
+    const different=notes.map((n,i)=>song.reference[i]?.string!==n.string?i:-1).filter(i=>i>=0);
     if(!different.length)return;
-    const note=different.find(n=>n.t>audio.currentTime+.002)??different[0];
-    setLoop(false);seek(note.t);
+    const index=current(audio.currentTime);
+    const next=different.find(i=>i>(index>=0?index:latest(audio.currentTime)))??different[0];
+    setLoop(false);selectNote(next);
   },"jump"]);
 }
 for(const [key,label,action,id] of commands)if(id)$(id).onclick=action;
@@ -554,6 +603,11 @@ for(const id of ["wave","roll"]){
   let from,secondsPerPixel;
   const scrub=e=>seek(from+(e.clientX-el.getBoundingClientRect().left)*secondsPerPixel);
   el.onpointerdown=e=>{
+    if(id==="roll"){
+      const box=el.getBoundingClientRect();
+      const hit=tabHits.find(p=>Math.abs(e.clientX-box.left-p.x)<11&&Math.abs(e.clientY-box.top-p.y)<10);
+      if(hit){selectNote(hit.index);return}
+    }
     el.setPointerCapture(e.pointerId);
     from=id==="wave"?0:origin-34/scale;
     secondsPerPixel=id==="wave"?duration/el.clientWidth:1/scale;

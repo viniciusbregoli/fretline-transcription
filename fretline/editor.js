@@ -9,6 +9,22 @@ function alternatives(midi){
     .filter(pos=>pos.fret>=0&&pos.fret<=22);
 }
 
+function changeSet(index,string){
+  const from=notes[index];
+  const changes=[{index,before:from.string,after:string}];
+  if(!independent||from.string===string)return changes;
+  // Reassign a chord tone only when both strings remain playable throughout.
+  const overlaps=(n,m)=>n.t<m.end&&m.t<n.end;
+  for(let i=0;i<notes.length;i++){
+    const other=notes[i];
+    if(other.string!==string||!overlaps(from,other))continue;
+    const fret=other.midi-openStrings[from.string-1];
+    if(fret<0||fret>22||notes.some(n=>n!==from&&n.string===from.string&&overlaps(n,other)))return [];
+    changes.push({index:i,before:string,after:from.string});
+  }
+  return changes;
+}
+
 function updateEdits(){
   const count=notes.filter((n,i)=>n.string!==initialStrings[i]).length;
   $("changes").textContent=count?count+(count===1?" edit":" edits"):"";
@@ -27,7 +43,7 @@ function setEditing(open){
   $("edit").firstChild.textContent=open?"Done ":"Edit string ";
   if(open){
     audio.pause();
-    if(current(audio.currentTime)<0)seek(notes[0].t);
+    if(current(audio.currentTime)<0)selectNote(Math.max(0,latest(audio.currentTime)));
   }
   draw();
   if(open){
@@ -49,6 +65,9 @@ function showPositions(index){
       button.dataset.string=pos.string;
       button.textContent=pos.string+" · "+tuning[pos.string-1]+" / fret "+pos.fret;
       button.setAttribute("aria-label","String "+pos.string+", fret "+pos.fret);
+      const changes=changeSet(index,pos.string);
+      button.disabled=!changes.length;
+      if(changes.length>1)button.append(" · swap");
       if(song.reference?.[index]?.string===pos.string){
         button.classList.add("reference");
         button.title="GuitarSet position";
@@ -63,10 +82,14 @@ function showPositions(index){
   }
 }
 
-function applyPosition(index,string){
-  const note=notes[index];
-  note.string=string;
-  note.fret=note.midi-openStrings[string-1];
+function applyPosition(changes,undo=false){
+  for(const change of changes){
+    const note=notes[change.index];
+    note.string=undo?change.before:change.after;
+    note.fret=note.midi-openStrings[note.string-1];
+  }
+  if(independent)song.midi=expressiveMidi(song);
+  shown=-1;
   updateEdits();
   draw();
   if(editing)$("strings").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
@@ -79,10 +102,15 @@ function chooseString(string){
     $("status").textContent=nameOf(note.midi)+" is out of range on string "+string+".";
     return;
   }
-  $("status").textContent="";
-  undoStack.push({index,before:note.string,after:string});
+  const changes=changeSet(index,string);
+  if(!changes.length){
+    $("status").textContent="String "+string+" is occupied and the notes cannot swap.";
+    return;
+  }
+  $("status").textContent=changes.length>1?"Swapped the overlapping notes.":"";
+  undoStack.push(changes);
   redoStack.length=0;
-  applyPosition(index,string);
+  applyPosition(changes);
 }
 
 function moveHistory(forward){
@@ -90,8 +118,8 @@ function moveHistory(forward){
   if(!edit)return;
   (forward?undoStack:redoStack).push(edit);
   audio.pause();
-  seek(notes[edit.index].t);
-  applyPosition(edit.index,forward?edit.after:edit.before);
+  selectNote(edit[0].index);
+  applyPosition(edit,!forward);
 }
 
 $("neck").onclick=e=>{
