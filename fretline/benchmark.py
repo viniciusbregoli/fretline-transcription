@@ -70,10 +70,10 @@ def matches(truth, estimates, *, tab=False):
     return hits
 
 
-def evaluate(root, player, weights, pitch_only, acoustic_weight=ACOUSTIC_WEIGHT):
+def evaluate(root, player, weights, pitch_only, acoustic_weight=ACOUSTIC_WEIGHT, *, suppress_retriggers=False):
     totals = Counter()
     for _, samples, rate, truth in recordings(root, {player}):
-        events = detect(samples, rate)
+        events = detect(samples, rate, suppress_retriggers=suppress_retriggers)
         scores = score_notes(samples, rate, events, weights)
         acoustic = [Note(t, midi, best_string(midi, row)) for (t, midi), row in zip(events, scores, strict=True)]
         hand = assign_frets(events, scores, 0)
@@ -99,6 +99,7 @@ def evaluate(root, player, weights, pitch_only, acoustic_weight=ACOUSTIC_WEIGHT)
     return {
         "player": player, "counts": dict(totals),
         "acoustic_weight": acoustic_weight,
+        "suppress_retriggers": suppress_retriggers,
         "note_f1": 2 * totals["pitches"] / denom,
         "tab_f1": 2 * totals["tabs"] / denom,
         "acoustic_tab_f1": 2 * totals["acoustic_tabs"] / denom,
@@ -119,12 +120,16 @@ def main():
     parser.add_argument("--player", choices=["04", "05"], default="04")
     parser.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
     parser.add_argument("--acoustic-weight", type=float, default=ACOUSTIC_WEIGHT)
+    parser.add_argument("--suppress-retriggers", action="store_true",
+                        help="Filter possible extra attacks during bends and vibrato")
     args = parser.parse_args()
     weights, pitch_only = train(args.data)
     args.model.parent.mkdir(exist_ok=True, parents=True)
     with args.model.open("wb") as output:
         np.save(output, weights)
-    print(json.dumps(evaluate(args.data, args.player, weights, pitch_only, args.acoustic_weight), indent=2))
+    result = evaluate(args.data, args.player, weights, pitch_only, args.acoustic_weight,
+                      suppress_retriggers=args.suppress_retriggers)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

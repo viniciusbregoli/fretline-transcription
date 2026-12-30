@@ -31,7 +31,28 @@ def harmonics(midi, bins, rate):
     return np.rint(hz[..., None] * np.arange(1, 9) * bins / rate).astype(int)
 
 
-def detect(samples, rate):
+def continues_note(samples, rate, center, midi):
+    """Check for a periodic waveform spanning the candidate attack without a new energy rise."""
+    width = round(0.032 * rate)
+    if center < width or center + width > len(samples):
+        return False
+    window = samples[center - width:center + width]
+    if np.sum(window[width:] ** 2) >= 1.1 * np.sum(window[:width] ** 2):
+        return False
+    # Search within a whole step of the estimated pitch as it moves.
+    period = rate / (440 * 2 ** ((midi - 69) / 12))
+    low, high = round(period * 2 ** (-2 / 12)), round(period * 2 ** (2 / 12))
+    start = width // 2
+    frame = window[start:start + width]
+    shifted = window[start + low:start + width + high]
+    corr = np.correlate(shifted, frame, mode="valid")
+    energy = np.r_[0, np.cumsum(shifted ** 2)]
+    norm = np.sum(frame ** 2) + energy[width:] - energy[:-width]
+    # Normalize by both frames' energy so a sudden drop also breaks continuity.
+    return np.any((norm > 0) & (2 * corr > 0.90 * norm))
+
+
+def detect(samples, rate, *, suppress_retriggers=False):
     """Return one pitch per spectral attack. Chords are a known limitation."""
     hop = round(rate * 0.01)
     size = round(rate * 0.04)
@@ -73,8 +94,13 @@ def detect(samples, rate):
         # Zero-fill harmonics beyond Nyquist instead of wrapping to lower frequencies.
         peaks_at_pitch = np.pad(spec, (0, 1))[np.minimum(indexes, len(spec))]
         score = np.sqrt(peaks_at_pitch) @ weights
-        if score.max() > 0:
-            notes.append((start / rate, int(PITCHES[score.argmax()])))
+        if score.max() <= 0:
+            continue
+        midi = int(PITCHES[score.argmax()])
+        if (suppress_retriggers and notes and abs(notes[-1][1] - midi) <= 2
+                and continues_note(samples, rate, start, midi)):
+            continue
+        notes.append((start / rate, midi))
     return notes
 
 
@@ -111,6 +137,6 @@ def score_notes(samples, rate, events, weights):
     return np.array([features(samples, rate, t, midi) @ weights for t, midi in events]).reshape(-1, 6)
 
 
-def transcribe(samples, rate, weights):
-    events = detect(samples, rate)
+def transcribe(samples, rate, weights, *, suppress_retriggers=False):
+    events = detect(samples, rate, suppress_retriggers=suppress_retriggers)
     return assign_frets(events, score_notes(samples, rate, events, weights))
