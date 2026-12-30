@@ -27,6 +27,7 @@ from .spectrum import RATE, resample
 class Label(TimedNote):
     printed_fret: int
     technique: str
+    slide_cents: float | None = None
 
 
 def annotations(data):
@@ -35,9 +36,11 @@ def annotations(data):
         # IDMT numbers the bass string 1. A harmonic's sounding pitch
         # need not equal the open string plus the touched fret.
         string = 7 - int(e.findtext("stringNumber"))
+        technique = e.findtext("expressionStyle")
+        distance = e.findtext("modulationFrequencyRange") if technique == "SL" else None
         note = Label(float(e.findtext("onsetSec")), int(e.findtext("pitch")), string,
                      float(e.findtext("offsetSec")), int(e.findtext("fretNumber")),
-                     e.findtext("expressionStyle"))
+                     technique, float(distance) if distance else None)
         if not 1 <= string <= 6 or not 0 <= note.time < note.end:
             raise ValueError("Invalid string or note times")
         result.append(note)
@@ -105,13 +108,33 @@ def open_strings(archive, entries):
     return result
 
 
+def slide_counts(targets, notes, matches):
+    # Count missed attacks as missing frames. Check the sounding destination
+    # separately, since the right fret number can hide a truncated curve.
+    totals = Counter(slide_distances=sum(ref.slide_cents == 100 * n.slide for ref, n in matches))
+    for ref in targets:
+        totals["slide_frames"] += round((ref.end - ref.time) * 100)
+    for ref, n in matching_pairs(targets, notes):
+        if not hasattr(n, "curve"):
+            continue
+        length = round((ref.end - ref.time) * 100)
+        frames = np.arange(len(n.curve)) + round(n.time * 100) - round(ref.time * 100)
+        cents = 100 * (np.asarray(n.curve, dtype=float) - ref.midi)
+        valid = np.isfinite(cents)
+        totals["slide_voiced"] += int((valid & (frames >= 0) & (frames < length)).sum())
+        landed = cents[valid & (frames > .62 * length) & (frames < length - 2)]
+        if ref.slide_cents is not None and len(landed) >= 3 and abs(np.median(landed) - ref.slide_cents) <= 40:
+            totals["slide_landed"] += 1
+    return totals
+
+
 def counts(truth, notes, markers):
     totals = score(truth, notes)
     totals["different_fret"] = sum(n.printed_fret != n.fret for n in truth)
     totals["frets"] = sum(a.printed_fret == b.fret for a, b in matching_pairs(truth, notes, tab=True))
-    for key, code in (("bend", "BE"), ("vibrato", "VI")):
+    for key, code in (("bend", "BE"), ("vibrato", "VI"), ("slide", "SL")):
         targets = [n for n in truth if n.technique == code]
-        marked = [n for n, tags in zip(notes, markers, strict=True) if tags[key]]
+        marked = [n for n, tags in zip(notes, markers, strict=True) if tags.get(key)]
         totals[key + "_reference"] = len(targets)
         totals[key + "_predicted"] = len(marked)
         totals[key + "_pitch"] = sum(1 for _ in matching_pairs(targets, notes))
@@ -121,8 +144,9 @@ def counts(truth, notes, markers):
             totals["short_bend_reference"] = sum(n.end - n.time < .24 for n in targets)
             totals["short_bend_matches"] = sum(n.end - n.time < .24 for n, _ in matches)
             slides = [n for n in truth if n.technique == "SL"]
-            totals["slide_reference"] = len(slides)
             totals["slide_as_bend"] = sum(1 for _ in matching_pairs(slides, marked))
+        if key == "slide":
+            totals.update(slide_counts(targets, notes, matches))
         totals[key + "_tabs"] = sum(1 for _ in matching_pairs(targets, marked, tab=True))
     return totals
 
@@ -131,7 +155,7 @@ def report(totals):
     denom = totals["reference"] + totals["predicted"]
     metrics = {name + "_f1": 2 * totals[key] / denom for name, key in
                (("note", "pitches"), ("tab", "tabs"), ("tab_with_end", "tabs_with_end"))}
-    for key in ("bend", "vibrato"):
+    for key in ("bend", "vibrato", "slide"):
         n = totals[key + "_reference"] + totals[key + "_predicted"]
         metrics[key + "_f1"] = 2 * totals[key + "_matches"] / n if n else None
     return dict(counts=dict(totals), **metrics)
@@ -159,7 +183,7 @@ def evaluate(archive, model, *, calibrated=False):
             results[key].update(standard)
         if group in ("phrases", "exercises"):
             solo = lead.track(samples, notes, voice, profile=profile, examples=model.string_profiles)
-            tags = [dict(bend=n.bend, vibrato=n.vibrato) for n in solo]
+            tags = [dict(bend=n.bend, vibrato=n.vibrato, slide=n.slide) for n in solo]
             tracked = counts(truth, solo, tags)
             for key in groups:
                 results[key + "_lead"].update(tracked)
