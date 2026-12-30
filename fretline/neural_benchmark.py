@@ -8,8 +8,10 @@ from pathlib import Path
 import numpy as np
 
 from .benchmark import matching_pairs, note_events, recordings
+from .curves import anchors, string_pitch
 from .network import load_model
-from .polyphony import STEP, TimedNote, transcribe
+from .pitch_benchmark import reference
+from .polyphony import STEP, TimedNote, analyze
 from .spectrum import PITCHES, spectrum
 
 TRAIN_PLAYERS = {"00", "01", "02", "03"}
@@ -55,18 +57,51 @@ def score(truth, notes):
     return counts
 
 
-def evaluate(root, player, model, part):
+def annotations_with_pitch(data):
+    contours = {6 - int(track["annotation_metadata"]["data_source"]): track["data"]
+                for track in data["annotations"] if track["namespace"] == "pitch_contour"}
+    return timed_annotations(data), contours
+
+
+def pitch_score(notes, measured, contours):
+    """Score the predicted string too. Each ringing string counts once per frame."""
+    times = np.arange(len(measured)) / 100
+    hz = np.stack([reference([contours[s]], times)[1] for s in range(1, 7)], axis=1)
+    voiced = hz > 0
+    together = voiced & (voiced.sum(axis=1, keepdims=True) >= 2)
+    fixed = anchors(notes, len(times))
+    target = 69 + 12 * np.log2(np.maximum(1, hz) / 440)
+    return Counter(reference_frames=int(voiced.sum()), predicted_frames=int(np.isfinite(measured).sum()),
+                   within_10=int((voiced & (abs(measured - target) <= 0.1)).sum()),
+                   within_50=int((voiced & (abs(measured - target) <= 0.5)).sum()),
+                   overlap_frames=int(together.sum()),
+                   overlap_within_10=int((together & (abs(measured - target) <= 0.1)).sum()),
+                   fixed_overlap_within_10=int((together & (abs(fixed - target) <= 0.1)).sum()))
+
+
+def evaluate(root, player, model, part, *, pitch=False):
     counts = Counter()
-    for _, samples, rate, truth in recordings(root, {player}, timed_annotations, part=part):
-        notes = transcribe(samples, rate, model)
+    for _, samples, rate, labels in recordings(root, {player}, annotations_with_pitch, part=part):
+        truth, contours = labels
+        notes, mono, dominant = analyze(samples, rate, model)
         counts.update(score(truth, notes))
+        if pitch:
+            counts.update(pitch_score(notes, string_pitch(mono, notes, dominant), contours))
     if not counts["reference"]:
         raise ValueError("No evaluation notes found")
     denom = counts["reference"] + counts["predicted"]
-    return {"player": player, "part": part, "counts": dict(counts),
-            "note_f1": 2 * counts["pitches"] / denom, "tab_f1": 2 * counts["tabs"] / denom,
-            "note_with_end_f1": 2 * counts["pitches_with_end"] / denom,
-            "tab_with_end_f1": 2 * counts["tabs_with_end"] / denom}
+    result = {"player": player, "part": part, "counts": dict(counts),
+              "note_f1": 2 * counts["pitches"] / denom, "tab_f1": 2 * counts["tabs"] / denom,
+              "note_with_end_f1": 2 * counts["pitches_with_end"] / denom,
+              "tab_with_end_f1": 2 * counts["tabs_with_end"] / denom}
+    if pitch:
+        frames = counts["reference_frames"] + counts["predicted_frames"]
+        overlap = counts["overlap_frames"]
+        result.update(pitch_f1_10=2 * counts["within_10"] / frames if frames else None,
+                      pitch_f1_50=2 * counts["within_50"] / frames if frames else None,
+                      overlap_recall_10=counts["overlap_within_10"] / overlap if overlap else None,
+                      fixed_overlap_recall_10=counts["fixed_overlap_within_10"] / overlap if overlap else None)
+    return result
 
 
 def main():
@@ -74,6 +109,7 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--model", type=Path, default=Path("runs/neural.npz"))
     parser.add_argument("--train", action="store_true")
+    parser.add_argument("--pitch", action="store_true", help="Also score per-string pitch contours")
     parser.add_argument("--player", choices=sorted(TRAIN_PLAYERS | {"04"}), default="04")
     parser.add_argument("--device", choices=["cpu", "cuda", "mps"], default="cpu")
     parser.add_argument("--steps", type=int, default=4500)
@@ -87,7 +123,7 @@ def main():
         if args.player in model_data["training_players"]:
             parser.error("Choose a model trained without the evaluation player")
     model = load_model(args.model)
-    print(json.dumps([evaluate(args.data, args.player, model, part) for part in PARTS], indent=2))
+    print(json.dumps([evaluate(args.data, args.player, model, part, pitch=args.pitch) for part in PARTS], indent=2))
 
 
 if __name__ == "__main__":
