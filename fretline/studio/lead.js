@@ -1,5 +1,19 @@
 // Keep the time grid and motion tests in sync with fretline.lead.
-function leadAttacks(samples,notes,pitch,level){
+function risingBend(samples,pitch,level,prev,e,tuning){
+  const stop=e.frame+6;
+  if(e.midi<=prev.midi||e.midi-prev.midi>4||e.frame-prev.frame<10||stop>pitch.length)return false;
+  const rise=pitch[stop-1]-pitch[e.frame-10];
+  if(!(rise>.45))return false;
+  for(let t=e.frame-9;t<stop;t++){
+    const delta=pitch[t]-pitch[t-1];
+    if(!(delta>-.10&&delta<Math.min(.40,rise/5)))return false;
+  }
+  if(!continuous(samples,e.frame,e.midi))return false;
+  const measured=leadTrace(pitch.subarray(prev.frame,stop),level.subarray(prev.frame,stop),prev,tuning);
+  return measured?.curve.length===stop-prev.frame;
+}
+
+function leadAttacks(samples,notes,pitch,level,tuning){
   const events=[];
   for(let i=0;i<notes.length;){
     const start=Math.round(notes[i].t*100);
@@ -43,6 +57,7 @@ function leadAttacks(samples,notes,pitch,level){
   const kept=[];
   for(const e of events){
     const prev=kept.at(-1);
+    if(prev&&risingBend(samples,pitch,level,prev,e,tuning))continue;
     if(prev&&e.midi===prev.midi&&e.frame-prev.frame>=10){
       const window=pitch.subarray(e.frame-10,e.frame+6);
       if(Math.max(...window)-Math.min(...window)>=.25&&
@@ -186,7 +201,7 @@ function trackLead(samples,notes,pitch,tuning){
     for(let i=t*160;i<Math.min(samples.length,t*160+160);i++)sum+=samples[i]**2;
     level[t]=Math.sqrt(sum/160);
   }
-  const events=leadAttacks(samples,notes,pitch,level),result=[];
+  const events=leadAttacks(samples,notes,pitch,level,tuning),result=[];
   for(let i=0;i<events.length;i++){
     const {frame,string}=events[i],stop=events[i+1]?.frame??pitch.length;
     const energy=level.subarray(frame,stop);

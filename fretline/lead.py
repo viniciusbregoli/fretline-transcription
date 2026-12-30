@@ -188,6 +188,27 @@ def expression(curve, midi, level):
     return bend, hz, depth
 
 
+def rising_bend(samples, pitch, level, previous, start, midi):
+    """Check whether a higher attack falls inside an uninterrupted rise."""
+    first, anchor, string = previous
+    stop = start + 6
+    if not 0 < midi - anchor <= 4 or start - first < 10 or stop > len(pitch):
+        return False
+    window = pitch[start - 10:stop]
+    delta = np.diff(window)
+    rise = window[-1] - window[0]
+    # A fret change gets blurred across several frames by the pitch tracker.
+    # Keep the attack if any one step accounts for a fifth of the rise.
+    if not (rise > 0.45 and delta.min() > -0.10 and delta.max() < min(0.40, rise / 5)):
+        return False
+    if not continues_note(samples, RATE, start * HOP, midi):
+        return False
+    # A locally smooth rise may have started after a gap or on a different
+    # pitch. Require the original pick to reach all the way through it.
+    measured = trace(pitch[first:stop], level[first:stop], anchor, string)
+    return measured is not None and len(measured[1]) == stop - first
+
+
 def track(samples, notes, pitch):
     if not len(pitch):
         return []
@@ -195,6 +216,8 @@ def track(samples, notes, pitch):
     level = np.sqrt(np.mean(blocks ** 2, axis=1))
     events = []
     for start, midi, string in attacks(notes, pitch, level):
+        if events and rising_bend(samples, pitch, level, events[-1], start, midi):
+            continue
         # A bend returning to its original pitch can trigger the attack head
         # again. Only merge if a moving, periodic waveform spans the pick.
         if events and midi == events[-1][1] and start - events[-1][0] >= 10:
