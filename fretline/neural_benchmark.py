@@ -13,7 +13,7 @@ from .curves import anchors, string_pitch
 from .network import LAYOUTS, load_model
 from .pitch_benchmark import reference
 from .polyphony import STEP, TimedNote, analyze
-from .spectrum import PITCHES, spectrum
+from .spectrum import PITCHES, RATE, spectrum
 
 TRAIN_PLAYERS = {"00", "01", "02", "03"}
 PARTS = ("solo", "comp")
@@ -44,10 +44,16 @@ def targets(frames, notes, *, releases=False):
     return y
 
 
-def training_data(root, players, *, releases=False):
+def training_data(root, players, *, releases=False, electric=None):
     for part in PARTS:
         for _, samples, rate, notes in recordings(root, players, timed_annotations, part=part):
             x = spectrum(samples, rate)
+            yield x, targets(len(x), notes, releases=releases)
+    if electric:
+        from .augmentation import phrases
+
+        for samples, notes in phrases(root, electric, players, timed_annotations):
+            x = spectrum(samples, RATE)
             yield x, targets(len(x), notes, releases=releases)
 
 
@@ -118,6 +124,7 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--model", type=Path)
     parser.add_argument("--architecture", choices=LAYOUTS, help="Network layout for training")
+    parser.add_argument("--electric", type=Path, help="Add training phrases using Guitar-TECHS single notes")
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--train", action="store_true")
     parser.add_argument("--pitch", action="store_true", help="Also score per-string pitch contours")
@@ -127,14 +134,17 @@ def main():
     args = parser.parse_args()
     if args.architecture and not args.train:
         parser.error("--architecture only applies to training. Evaluation reads the saved layout.")
+    if args.electric and not args.train:
+        parser.error("--electric only applies to training")
     architecture = args.architecture or "compact"
     if args.model is None:
-        args.model = Path("runs/temporal.npz" if architecture == "temporal" else "runs/neural.npz")
+        stem = "temporal" if architecture == "temporal" else "neural"
+        args.model = Path("runs") / (stem + ("-electric" if args.electric else "") + ".npz")
     if args.train:
         from .training import fit
 
         players = TRAIN_PLAYERS - {args.player}
-        recordings = training_data(args.data, players, releases=architecture == "temporal")
+        recordings = training_data(args.data, players, releases=architecture == "temporal", electric=args.electric)
         fit(recordings, args.model, args.device, args.steps, players, architecture=architecture)
     with np.load(args.model, allow_pickle=False) as model_data:
         if args.player in model_data["training_players"]:
