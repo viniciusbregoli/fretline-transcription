@@ -474,6 +474,29 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(p.evaluate("notes[0].string"), 3)
         self.assertTrue(p.evaluate("worker===null"))
 
+    def test_three_strings_play_the_same_pitch_without_calibration(self):
+        examples = np.array([STRETCH, np.array(STRETCH) * 2.2])
+        model = Network(self.model, string_profiles=examples)
+        path = self.path.with_name("profiles.html")
+        path.write_text(document(fixture(), model))
+        p = self.page
+        p.goto(path.as_uri())
+        audio = wav_bytes(np.concatenate([np.r_[np.zeros(1600), pluck(64, s), np.zeros(1600)]
+                                          for s in STRETCH[:3]]))
+        samples, rate = read_audio(io.BytesIO(audio))
+        self.assertEqual([n.string for n in transcribe(samples, rate, self.model)], [3, 3, 3])
+        expected = transcribe(samples, rate, model)
+        self.assertEqual([n.string for n in expected], [1, 2, 3])
+        p.keyboard.press("o")
+        p.locator("#localFile").set_input_files({"name": "E4.wav", "mimeType": "audio/wav",
+                                                 "buffer": audio})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertIsNone(p.evaluate("studioModel.profile"))
+        self.assertIn("Estimated strings", p.locator("#detail").text_content())
+        self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.end])"),
+                         [[n.time, n.midi, n.string, n.end] for n in expected])
+
     def test_calibration_survives_a_saved_copy_without_embedding_the_six_notes(self):
         p = self.page
 
