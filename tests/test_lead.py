@@ -1,0 +1,104 @@
+import csv
+import io
+import json
+import unittest
+
+import numpy as np
+
+from fretline.__main__ import write_string_pitch
+from fretline.curves import melody
+from fretline.lead import contours, expression, trace, track
+from fretline.player import recording_data
+from fretline.polyphony import TimedNote
+from fretline.spectrum import RATE
+from test_fretline import pluck
+
+
+class LeadTests(unittest.TestCase):
+    def test_bend_returns_to_pitch_without_a_second_pick(self):
+        t = np.arange(RATE) / RATE
+        rise = np.clip((t - 0.1) / 0.2, 0, 1)
+        fall = np.clip((t - 0.58) / 0.28, 0, 1)
+        samples = pluck(2 * (rise - fall))
+        events = [TimedNote(0.1, 69, 1, 0.34), TimedNote(0.89, 69, 1, 1.1)]
+        notes = track(samples, events, melody(samples, events))
+        self.assertEqual(len(notes), 1)
+        self.assertAlmostEqual(notes[0].end, 1.1, delta=0.02)
+        self.assertAlmostEqual(notes[0].bend, 200, delta=5)
+        self.assertEqual(notes[0].vibrato, 0)
+        self.assertAlmostEqual(notes[0].curve[45], 71, delta=0.02)
+        self.assertAlmostEqual(notes[0].curve[95], 69, delta=0.02)
+
+    def test_a_fresh_pick_starts_a_new_note_even_on_the_same_pitch(self):
+        samples = pluck(np.zeros(RATE))
+        samples = np.r_[samples[:RATE // 2], samples[RATE // 10:]]
+        events = [TimedNote(0.1, 69, 1, 0.24), TimedNote(0.5, 69, 1, 1.5)]
+        pitch = melody(samples, events)
+        pitch[40:50] += np.linspace(0.45, 0, 10)
+        notes = track(samples, events, pitch)
+        self.assertEqual(len(notes), 2)
+        self.assertEqual(notes[0].end, notes[1].time)
+        self.assertEqual(notes[1].time, 0.5)
+
+    def test_an_undetected_high_pluck_gets_a_playable_string(self):
+        samples = pluck(np.full(RATE, 16))
+        notes = track(samples, [], melody(samples, []))
+        self.assertEqual(len(notes), 1)
+        self.assertEqual((notes[0].midi, notes[0].string, notes[0].fret), (85, 1, 21))
+        self.assertEqual(track(np.zeros(RATE), [], np.full(100, np.nan)), [])
+        self.assertEqual(track(np.array([]), [], np.array([])), [])
+
+    def test_a_few_missing_frames_and_a_fading_harmonic_do_not_break_a_note(self):
+        pitch = np.full(90, 61.0)
+        pitch[14:16] = np.nan
+        pitch[45:55] = 73.05
+        pitch[64:75] = np.nan
+        midi, values = trace(pitch, np.exp(-np.arange(90) / 45), 61, 3)
+        self.assertEqual(midi, 61)
+        self.assertEqual(len(values), 64)
+        self.assertEqual(values[14], 61.0)
+        self.assertAlmostEqual(values[50], 61.05)
+
+    def test_out_of_range_bend_and_short_transient_cannot_extend_a_note(self):
+        _, values = trace(np.r_[np.full(12, 64), np.full(40, 69)], np.ones(52), 64, 1)
+        self.assertEqual(len(values), 12)
+        self.assertIsNone(trace(np.full(4, 64.0), np.ones(4), 64, 1))
+
+    def test_vibrato_rate_and_depth_even_after_a_straight_attack(self):
+        t = np.arange(400) / 100
+        for hz, depth in [(1.2, 8), (4, 9), (6, 26)]:
+            with self.subTest(hz=hz):
+                pitch = 69 + depth / 100 * np.sin(2 * np.pi * hz * t)
+                pitch[:90] = 69
+                bend, rate, measured = expression(pitch, 69, np.ones(len(t)))
+                self.assertEqual(bend, 0)
+                self.assertAlmostEqual(rate, hz, delta=0.15)
+                self.assertAlmostEqual(measured, depth, delta=2)
+
+    def test_drift_silence_and_quiet_tail_do_not_create_markers(self):
+        t = np.arange(360) / 100
+        envelope = np.where(t < 1, 1.0, 0.005)
+        pitch = np.where(t < 1, 69, 70 + 0.2 * np.sin(2 * np.pi * 6 * t))
+        self.assertEqual(expression(pitch, 69, envelope), (0, 0, 0))
+        for curve in [69 + 0.25 * np.exp(-t), 69 + 0.37 * t / 4, np.full_like(t, 69)]:
+            self.assertEqual(expression(curve, 69, np.ones(len(t))), (0, 0, 0))
+
+    def test_csv_and_player_keep_the_detected_voice_and_depth(self):
+        t = np.arange(RATE) / RATE
+        samples = pluck(0.2 * np.sin(2 * np.pi * 6 * t))
+        notes = [TimedNote(0.1, 81, 1, 0.3), TimedNote(0.1, 69, 2, 0.32)]
+        result = track(samples, notes, melody(samples, notes))
+        self.assertEqual([n.string for n in result], [2])
+        data = recording_data(samples, RATE, result, "Vibrato")
+        json.dumps(data, allow_nan=False)
+        self.assertTrue(data["lead"])
+        note = data["notes"][0]
+        self.assertAlmostEqual(note["vibrato"], 6, delta=0.15)
+        self.assertAlmostEqual(note["depth"], 20, delta=3)
+        self.assertEqual(note["curve"], list(result[0].curve))
+        out = io.StringIO()
+        write_string_pitch(csv.writer(out), result, contours(result))
+        rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+        self.assertEqual(len(rows), len(note["curve"]))
+        self.assertEqual({row["string"] for row in rows}, {"2"})
+        self.assertGreater(max(float(r["cents_from_midi"]) for r in rows if r["hz"]), 16)
