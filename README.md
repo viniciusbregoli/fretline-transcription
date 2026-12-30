@@ -6,6 +6,8 @@ Turn a guitar recording into timed tablature. The neural model follows overlappi
 
 Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
+For more accurate string choices, record the six open strings separately in one take. Start at low E, let each ring for a second, and mute it before the next. Press **I** to load that take, then **O** to transcribe a performance on the same guitar. A saved copy keeps six measurements and leaves out the calibration audio. Press **I** again to clear or replace the profile. Calibration affects future imports. See [how to measure a guitar](docs/calibration.md) for the CLI and evaluation.
+
 Transcription runs in a local worker. A 16-bit PCM WAV follows the Python resampling path. Other codecs, including MP3 and M4A, depend on the browser's audio decoder. A saved copy contains the model and audio, including the other part if you save a paired example. Opening your own recording replaces both example parts. Keep the copy private if the recording is private.
 
 To build the studio, first fit the neural model as described below. The optional `wasmtime` package compiles a small WebAssembly routine when creating the file. The player also works in plain JavaScript. Opening the finished HTML requires neither Python nor a server.
@@ -69,6 +71,8 @@ These are pooled microphone results on player 04, used for model selection. Addi
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 30 solos | 2,584 | 2,511 | 88.36% | 81.84% | 79.69% | 74.03% |
 | 30 rhythm parts | 7,669 | 7,726 | 77.99% | 72.17% | 55.51% | 51.45% |
+
+With a string profile measured on the training players, solo tab F1 reached **88.05%** and rhythm tab F1 reached **75.97%**. The [calibration experiment](docs/calibration.md) includes a separate check on acoustic and electric guitars.
 
 For overlapping notes, count each annotated string once per 10 ms frame with at least two strings sounding. On rhythm guitar, holding the detected fret pitch matched 64,271 of 216,846 such frames within 10 cents (29.64%). Following the individual curves matched 129,423 (59.68%). These are recall figures. Missing strings count as misses. The benchmark also reports frame F1 including extra predictions, with a match requiring the correct string.
 

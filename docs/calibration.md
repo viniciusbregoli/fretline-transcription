@@ -1,0 +1,104 @@
+# Calibrating a guitar
+
+An E4 can be an open first string, the fifth fret on the second string or the ninth fret on the third. The upper partials of each string sit slightly above integer multiples of the fundamental. The spacing helps distinguish these positions, even when two strings are tuned a few cents apart.
+
+## Make a profile
+
+Record one WAV with the open strings in standard tuning. Play low E, A, D, G, B, high E. Let each ring for about a second and mute it before the next pick. Use the same guitar and strings as the performance. Close microphones or a direct signal work well. If Fretline cannot measure a string, repeat the take with clear gaps between plucks.
+
+Press **I** in the offline studio and choose the recording. Press **O** to import your performance. The existing transcription and its edits stay in place until you open another performance. **Cmd+S** saves the player with the measured profile. You can clear the calibration from the **I** dialog.
+
+To use the CLI with an existing neural model, choose new output paths for profiles and players.
+
+```sh
+uv run --no-project --python 3.12 --with numpy python -m fretline.calibrate open-strings.wav --output runs/my-guitar.json
+uv run --no-project --python 3.12 --with numpy python -m fretline take.wav --neural-model runs/neural.npz --profile runs/my-guitar.json > runs/take.csv
+uv run --no-project --python 3.12 --with numpy python -m fretline.player take.wav --studio --profile runs/my-guitar.json --output runs/take.html
+```
+
+The CLI profile applies to the audio used to build the file. Imports start without a profile so a bundled example guitar cannot affect your recordings. Use **I** to set the profile for imports.
+
+## How it works
+
+Fretline looks for the first 16 partials in a 128 ms window and interpolates peaks in the log spectrum. Subtracting the detuning of two partials cancels a common tuning offset. The model approximates that difference in cents as
+
+```text
+stretch[string] * (upper² - lower²) * 2^((MIDI - 64) / 6)
+```
+
+The profile stores six coefficients in high-to-low order. A weighted median of partial pairs estimates each coefficient, with less weight on noisy or crowded peaks. During transcription the decoder combines the fit to each string with the network's string scores and the cost of moving the hand. Calibration does not change the network's attack scores. A changed string can change when a previous note has to stop.
+
+Profile estimates depend on the instrument. Effects, overlapping partials and rapid damping can obscure the spacing. A profile for someone else's strings can make a tab worse.
+
+## GuitarSet
+
+Use the microphone and annotation archives and the model from the [training instructions](../README.md#play-chords-and-follow-individual-strings). Measure the profile on annotated solo notes by players 00 through 03. The neural model uses both solos and rhythm parts.
+
+```sh
+uv run --no-project --python 3.12 --with numpy python -m fretline.calibrate --guitarset --output runs/guitarset.json
+uv run --no-project --python 3.12 --with numpy python -m fretline.neural_benchmark --pitch --profile runs/guitarset.json
+uv run --no-project --python 3.12 --with numpy --with wasmtime python -m fretline.player --studio --guitarset '04_Rock1-90-C#' --title 'Rock in C#' --profile runs/guitarset.json --output runs/rock-calibrated.html
+```
+
+Player 04 was used for model selection. The counts below pool 30 recordings per part. The end check requires the release within 50 ms or 20% of the annotated duration, whichever is larger.
+
+| Part | Pitch matches | Tab matches before | Tab matches after | Tab F1 before | Tab F1 after | Tab F1 with end after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Solo | 2,251 | 2,085 | 2,243 | 81.84% | 88.05% | 79.88% |
+| Rhythm | 6,003 | 5,555 | 5,848 | 72.17% | 75.97% | 54.63% |
+
+On rhythm parts, 135,579 of 216,846 overlapping string frames matched the annotated pitch within 10 cents on the correct string (62.52%). Keeping each detected fret at its nominal pitch matched 67,363 (31.06%).
+
+To evaluate another player, omit that player from both the neural model and the profile. For example, pair a model trained with `--player 03` with a profile fitted using `--exclude 03`. The benchmark rejects a profile or network that names the evaluation player in its training set. Player 05 remains reserved.
+
+### Leave one player out
+
+Each row uses the same fitted network for both columns. The network and profile see only the other three players from 00 through 03. These are development comparisons. We used the difficult cases to guide experiments. The pooled row sums matches and denominators across all four players before computing F1.
+
+| Excluded player | Solo tab F1 | With profile | Rhythm tab F1 | With profile |
+| --- | ---: | ---: | ---: | ---: |
+| 00 | 74.66% | 85.58% | 66.93% | 74.86% |
+| 01 | 76.52% | 89.76% | 81.50% | 83.55% |
+| 02 | 76.08% | 89.78% | 68.52% | 75.55% |
+| 03 | 58.60% | 90.14% | 71.03% | 80.86% |
+| Pooled | 72.09% | 88.76% | 71.91% | 78.56% |
+
+The 120 solos had 12,098 reference notes and 12,146 predictions. Exact tab matches rose from 8,739 to 10,759. The 120 rhythm parts had 31,410 reference notes and 29,180 predictions. Exact tab matches rose from 21,785 to 23,799. With the end check, calibrated tab F1 was 77.83% on solos and 57.54% on rhythm guitar.
+
+```sh
+for player in 00 01 02 03
+do
+  model="runs/neural-without-$player.npz"
+  profile="runs/guitarset-without-$player.json"
+  uv run --no-project --python 3.12 --with torch==2.16.0 --with numpy python -m fretline.neural_benchmark --train --device mps --pitch --player "$player" --model "$model"
+  uv run --no-project --python 3.12 --with numpy python -m fretline.calibrate --guitarset --exclude "$player" --output "$profile"
+  uv run --no-project --python 3.12 --with numpy python -m fretline.neural_benchmark --pitch --player "$player" --model "$model" --profile "$profile"
+done
+```
+
+## Other guitars
+
+The [Guitar Single-Note Recordings dataset](https://huggingface.co/datasets/collegefishiesd/guitar-fretboard-notes) provides recordings of each string at frets 0 through 12. The benchmark uses the six open recordings of each source for calibration. It scores the remaining 72 clips once each. Some clips repeat a pluck, so we use the strongest detected attack. A miss or wrong pitch earns no credit. These counts measure isolated positions. They do not measure timing or performance F1.
+
+| Source | Split | Guitar | Correct pitches | Correct tabs before | Correct tabs after |
+| --- | --- | --- | ---: | ---: | ---: |
+| eqm | train | Acoustic | 72 | 54 | 66 |
+| eqm2 | train | Acoustic | 71 | 47 | 68 |
+| ele | train | Electric | 52 | 22 | 35 |
+| ele_natural | validation | Electric | 60 | 31 | 44 |
+| deb | test | Acoustic | 72 | 38 | 68 |
+
+These are five recording sources from two players. The network weights came from GuitarSet. The first four sources informed the handling of weak fundamentals. We ran the test source after fixing the calibration and scoring rules. The large gap on electric guitar includes missed notes as well as string errors.
+
+```sh
+mkdir -p data/fretboard
+rev=a33a26243e88e7ccd4893bee30eac3219ec8bef8
+for split in train validation test
+do
+  file="$split-00000-of-00001.parquet"
+  curl -fL --retry 3 "https://huggingface.co/datasets/collegefishiesd/guitar-fretboard-notes/resolve/$rev/data/$file" -o "data/fretboard/$file"
+  uv run --no-project --python 3.12 --with numpy --with scipy --with pyarrow python -m fretline.fretboard_benchmark --split "$split"
+done
+```
+
+Dataset credit goes to [collegefishiesd and the recording contributors](https://huggingface.co/datasets/collegefishiesd/guitar-fretboard-notes#contributors-and-recording-details), CC BY-SA 4.0. The recordings stay outside the repository.
