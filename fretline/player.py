@@ -138,7 +138,8 @@ def document(data, model=None, *, bank=None, library=None):
                          for name in ("levels.js", "retune.js", "playback.js"))
     template = template.replace("__PLAYBACK__", playback)
     score = Path(__file__).with_name("score")
-    sheet = "\n".join((score / name).read_text() for name in ("pulse.js", "bars.js", "staff.js", "score.js"))
+    sheet = "\n".join((score / name).read_text() for name in
+                      ("pulse.js", "bars.js", "staff.js", "musicxml.js", "score.js"))
     template = template.replace("__SHEET__", sheet)
     template = template.replace("__SHEET_DIALOG__", (score / "score.html").read_text())
     template = template.replace("__SHEET_STYLE__", (score / "score.css").read_text())

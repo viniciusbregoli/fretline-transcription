@@ -50,6 +50,7 @@ function loadSheet(){
   $("sheetTitle").textContent=song.title;
   $("sheetLabel").textContent="Tablature"+(song.part?" / "+song.part:"");
   $("sheetPart").hidden=!song.partner;
+  $("sheetDuet").hidden=!song.partner||Boolean(song.versions);
   $("sheetPart").firstElementChild.textContent=song.partner?.part??"";
   $("sheetBpm").value=grid.bpm;
   $("sheetMeter").textContent=grid.beats+"/4";
@@ -313,6 +314,7 @@ function sheetActions(){
     ["A","Put beat one at the playhead",()=>assignGrid({anchor:audio.currentTime}),"sheetBeat"],
     ["0","Reset to estimated grid",()=>assignGrid(null),"sheetReset"],
     ["T","Save text tab",scoreText,"sheetText"],
+    ["X","Export this tab to MusicXML",()=>saveMusicXML(false),"sheetXml"],
     ["Cmd+P","Print tablature or save PDF",printSheet,"sheetPrint"],
     ["Cmd+S","Save a playable copy",saveCopy],
     ["Cmd+Z","Undo a note edit",()=>moveHistory(false)],
@@ -320,6 +322,7 @@ function sheetActions(){
     ["Esc","Close sheet",closeSheet,"sheetClose"]
   ];
   if(song.partner)actions.push(["R","Switch to "+song.partner.part,switchPart,"sheetPart"]);
+  if(song.partner&&!song.versions)actions.push(["Shift+X","Export both guitars to MusicXML",()=>saveMusicXML(true),"sheetDuet"]);
   return actions;
 }
 
@@ -347,7 +350,7 @@ sheet.onkeydown=e=>{
   }
   if(e.altKey)return;
   const key=e.ctrlKey||e.metaKey?(e.shiftKey?"Cmd+Shift+":"Cmd+")+e.key:e.key===" "?"Space":e.key==="="?"+":e.key==="{"?"Shift+[":
-    e.key==="}"?"Shift+]":e.shiftKey&&["[","]"].includes(e.key)?"Shift+"+e.key:e.key;
+    e.key==="}"?"Shift+]":e.shiftKey&&["[","]","x"].includes(e.key.toLowerCase())?"Shift+"+e.key:e.key;
   const action=sheetActions().find(a=>a[0].toLowerCase()===key.toLowerCase());
   if(action){
     e.preventDefault();e.stopPropagation();
