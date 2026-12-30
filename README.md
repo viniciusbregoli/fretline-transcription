@@ -77,7 +77,7 @@ During a gradual rise, the pitch can leave its original semitone before the stri
 
 ### Neural development results
 
-The [temporal model](docs/temporal.md) uses a longer stretch of audio to decide when each string starts and stops. The results below use the original compact model. Both layouts work with the same CLI and offline studio.
+The [temporal model](docs/temporal.md) uses a longer stretch of audio to decide when each string starts and stops. An [ensemble with an extended model](docs/extended.md) matched 149 more rhythm notes including their end times on player 04 with automatic string estimates. The CLI and offline studio also accept either model on its own. The results below use the original compact model.
 
 For electric guitar, the [training and pickup comparison](docs/electric-training.md) covers higher frets using recorded plucks from two guitars. The evaluation scores a separate guitarist through an amplifier and a direct connection.
 
