@@ -1,7 +1,6 @@
 const openStrings=[64,59,55,50,45,40];
 const positionsOnNeck=[];
-let initialStrings=notes.map(n=>n.string);
-let initialCurves=notes.map(n=>n.curve);
+let initialNotes=baseline(notes);
 let undoStack=[],redoStack=[];
 const takeHistory=new WeakMap();
 let editing=false, shown=-1;
@@ -27,12 +26,23 @@ function changeSet(index,string){
   return changes;
 }
 
-function edited(n,i){
-  return n.string!==initialStrings[i]||n.curve!==initialCurves[i];
+function baseline(list){
+  // A note can cross another pick in time. Its position in the array is temporary.
+  return new Map(list.map(n=>[n,{...n}]));
+}
+
+function editCount(list,original){
+  let count=original.size;
+  for(const n of list){
+    const old=original.get(n);
+    if(!old)count++;
+    else if(n.string===old.string&&n.midi===old.midi&&n.t===old.t&&n.end===old.end&&n.curve===old.curve)count--;
+  }
+  return count;
 }
 
 function updateEdits(){
-  const count=notes.filter(edited).length;
+  const count=editCount(notes,initialNotes);
   $("changes").textContent=count?count+(count===1?" edit":" edits"):"";
   $("undo").disabled=!undoStack.length;
   $("redo").disabled=!redoStack.length;
@@ -48,8 +58,7 @@ function updateEdits(){
 
 function hasEdits(){
   const companion=song.partner?.notes,other=takeHistory.get(companion);
-  return notes.some(edited)||Boolean(other&&companion.some((n,i)=>
-    n.string!==other.initialStrings[i]||n.curve!==other.initialCurves[i]));
+  return Boolean(editCount(notes,initialNotes)||other&&editCount(companion,other.initialNotes));
 }
 
 function setEditing(open){

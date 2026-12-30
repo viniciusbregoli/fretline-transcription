@@ -816,7 +816,7 @@ function configureRecording(){
 }
 
 function rememberEdits(){
-  takeHistory.set(notes,{initialStrings,initialCurves,undoStack,redoStack});
+  takeHistory.set(notes,{initialNotes,undoStack,redoStack});
 }
 
 function loadRecording(data,paired=false,resume=null){
@@ -835,8 +835,7 @@ function loadRecording(data,paired=false,resume=null){
   independent=notes[0].end!=null;
   selected=shown=-1;
   const history=takeHistory.get(notes);
-  initialStrings=history?.initialStrings??notes.map(n=>n.string);
-  initialCurves=history?.initialCurves??notes.map(n=>n.curve);
+  initialNotes=history?.initialNotes??baseline(notes);
   undoStack=history?.undoStack??[];
   redoStack=history?.redoStack??[];
   if(!paired){
