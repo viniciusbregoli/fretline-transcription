@@ -12,6 +12,26 @@ def played(slide, string=2):
 
 
 class EGIPTTests(unittest.TestCase):
+    def test_calibrated_run_keeps_the_six_open_plucks_out_of_the_score(self):
+        prefix = "EG-IPT/HB-couple/DI/staccato/HB-couple_staccato_"
+        with ZipFile(io.BytesIO(), "w") as archive:
+            archive.writestr(prefix + "30-04_1s_DI.wav", b"")
+            for s in (4, 6, 3, 1, 2):
+                archive.writestr(prefix + f"{31-s}-02_{s}s_DI.wav", b"")
+            with self.assertRaisesRegex(ValueError, "six open"):
+                egipt.open_strings(archive, "couple", "DI")
+            archive.writestr(prefix + "26-02_5s_DI.wav", b"")
+            with (patch.object(egipt, "audio", side_effect=lambda _, name: [int(name.split("_")[-2][0])]),
+                  patch.object(egipt, "calibrate", return_value="profile") as fit,
+                  patch.object(egipt, "transcribe", return_value=[]) as run):
+                result = egipt.evaluate(archive, None, calibrated=True)
+                self.assertEqual(result["counts"]["clips"], 1)
+                take, rate = fit.call_args.args
+                self.assertEqual(take[take != 0].tolist(), [6, 5, 4, 3, 2, 1])
+                self.assertEqual(len(take), 6 * (rate // 5 + 1))
+                run.assert_called_once_with([1], rate, None, profile="profile")
+
+
     def test_prebend_requires_one_pick_and_the_right_interval(self):
         note = LeadNote(.1, 62, 2, .7, (64,) * 20 + (62,) * 40, 0, 0, 0, prebend=196)
         for technique, notes, count in [("bend-down-wholetone", [note], 1), ("bend-down-halftone", [note], 0),
