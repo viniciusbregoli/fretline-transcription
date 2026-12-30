@@ -6,6 +6,8 @@ Turn a guitar recording into timed tablature. The neural model follows overlappi
 
 Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
+To play into the studio, press **N**, then **Space** to request microphone or interface access. The tuner shows the nearest note and its deviation in cents. The studio records mono without playing the input through the speakers. Press **Space** to stop and release the input. Listen back, press **W** to save the unprocessed PCM WAV, **T** to transcribe or **N** to start over. **Esc** during recording discards the take. A browser that blocks local microphone access can still open a recording with **O**.
+
 For more accurate string choices, record the six open strings separately in one take. Start at low E, let each ring for a second, and mute it before the next. Press **I** to load that take, then **O** to transcribe a performance on the same guitar. A saved copy keeps six measurements and leaves out the calibration audio. Press **I** again to clear or replace the profile. Calibration affects future imports. See [how to measure a guitar](docs/calibration.md) for the CLI and evaluation.
 
 Transcription runs in a local worker. A 16-bit PCM WAV follows the Python resampling path. Other codecs, including MP3 and M4A, depend on the browser's audio decoder. A saved copy contains the model and audio, including the other part if you save a paired example. Opening your own recording replaces both example parts. Keep the copy private if the recording is private.
@@ -119,6 +121,9 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 | S, P | Cycle playback speed, toggle pitch and cents |
 | D | Jump to the next disagreement in a GuitarSet recording |
 | O, Cmd+O | Open audio in a studio file |
+| N, then Space | Open the recorder, start or stop a take |
+| I, then N | Record the open strings for calibration |
+| W, T, N in recording review | Save the WAV, use the take, retake |
 | R, V, 4 | Switch parts, play both parts, hear only the other guitar |
 | E, then 1 through 6 | Choose a playable string for the current pitch |
 | Cmd+Z, Cmd+Shift+Z | Undo or redo a string change |
