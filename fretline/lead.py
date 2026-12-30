@@ -89,6 +89,11 @@ def trace(pitch, level, midi, string):
         # continuity on the way down to the picked pitch after a wide bend.
         returning = highest >= midi + 1.3 and midi - 0.25 <= point < curve[last] and curve[last] >= midi + 0.5
         limit = (0.65 if returning else 0.35) + 0.105 * gap
+        # A three-semitone bend in 80 ms can exceed the usual jump limit.
+        # Require motion on both sides of the jump, even near the attack.
+        if (gap == 1 and j >= 2 and j + 1 < len(pitch)
+                and curve[last] - curve[last - 1] > .12 and pitch[j + 1] - point > .12):
+            limit = .75
         if abs(point - midi) > 4 or abs(point - curve[last]) > limit:
             continue
         peak = max(peak, level[j])
@@ -188,27 +193,141 @@ def expression(curve, midi, level):
     return bend, hz, depth
 
 
-def continuous_cycles(samples, pitch, start):
-    """Compare samples one local period apart throughout the possible pick."""
-    if start < 5 or (start + 5) * HOP > len(samples) or start + 5 > len(pitch):
-        return False
-    signal = samples[(start - 5) * HOP:(start + 5) * HOP]
-    center = np.arange(HOP, 9 * HOP)
-    curve = np.interp(center / HOP, np.arange(1, 10), pitch[start - 4:start + 5])
+def cycle_energy(samples, frame, pitch):
+    """Measure the residual one local period apart, in 10 ms blocks."""
+    if frame < 1 or (frame + len(pitch)) * HOP > len(samples):
+        return None
+    signal = samples[(frame - 1) * HOP:(frame + len(pitch)) * HOP]
+    center = np.arange(HOP, len(pitch) * HOP)
+    curve = np.interp(center / HOP, np.arange(1, len(pitch) + 1), pitch)
     half = RATE / 880 * 2 ** ((69 - curve) / 12)
     if not np.all(half < HOP):
-        return False
+        return None
     axis = np.arange(len(signal))
     left = np.interp(center - half, axis, signal)
     right = np.interp(center + half, axis, signal)
 
-    # A hammer-on can keep most of its energy. Check every 20 ms window
-    # separately so a short break in the waveform cannot hide in the sustain.
     def energy(values):
-        blocks = (values ** 2).reshape(-1, HOP).sum(axis=1)
-        return blocks[1:] + blocks[:-1]
+        return (values ** 2).reshape(-1, HOP).sum(axis=1)
 
-    return bool(np.all(energy(left - right) < .02 * (energy(left) + energy(right))))
+    return energy(left - right), energy(left) + energy(right)
+
+
+def continuous_cycles(samples, pitch, start):
+    """Check each 20 ms window so a brief hammer-on cannot hide in the sustain."""
+    if start < 5 or start + 5 > len(pitch):
+        return False
+    energy = cycle_energy(samples, start - 4, pitch[start - 4:start + 5])
+    if energy is None:
+        return False
+    error, power = energy
+    return bool(np.all(error[1:] + error[:-1] < .02 * (power[1:] + power[:-1])))
+
+
+def quick_bend(samples, pitch, frame, curve, level, midi, string, bend=0):
+    """Check a rise near the attack, including notes too short for a long hold."""
+    first = np.flatnonzero(np.isfinite(curve))[0]
+    v = curve[first:]
+    level = level[first:]
+    unchanged = midi, bend, None
+    rejected = midi, 0, None
+    if len(v) < 11 or (not bend and len(v) > 40):
+        return unchanged
+    strong = level > level.max() * .02
+    if strong.sum() < 9:
+        return unchanged
+    base = np.median(v[:3])
+    height = np.percentile(v[strong], 95) - base
+    if not .68 <= height <= 3.75:
+        return unchanged
+    begin = np.flatnonzero(strong & (v > base + .14 * height))[0]
+    top = np.flatnonzero(strong & (v > base + .82 * height))[0]
+    if top > 22:
+        return unchanged
+    if top < 5 or top - begin < 4 or np.sum(strong & (v > base + .72 * height)) < 3:
+        return rejected
+    steps = np.diff(v[max(0, begin - 1):top + 1])
+    if steps.min() < -.10 or steps.max() > .28 * height:
+        return rejected
+    # A gap bridged for playback is not evidence of a continuous rise.
+    raw = pitch[frame + first:frame + first + top + 1]
+    observed = abs(raw - v[:top + 1]) < .25
+    if not (observed[1:] | observed[:-1]).all():
+        return rejected
+
+    # A step to a new fret can look smooth through a 40 ms pitch window.
+    # Require closer agreement with the waveform for steeper rises.
+    left = max(2, begin - 1)
+    energy = cycle_energy(samples, frame + first + left, v[left:top + 2])
+    if energy is None:
+        return rejected
+    error, power = energy
+    residual = error / np.maximum(power, 1e-6)
+    peak, mean = (.02, .008) if steps.max() > .225 else (.06, .03)
+    if residual.max() > peak or residual.mean() > mean:
+        return rejected
+
+    # By the time the network recognizes the pick, its pitch may have
+    # crossed into the next semitone. Keep the measured curve in place.
+    low = .5 * (v[:4] + v[1:5]).min()
+    anchor = midi
+    if midi > 40 and (not string or midi > OPEN[string - 1]) and .45 < midi - low < 1.45:
+        anchor -= 1
+    if abs(base - anchor) > .62:
+        return unchanged
+    return anchor, bend if bend and anchor == midi else round(height * 100), frame + first + top
+
+
+def bend_attacks(samples, pitch, level, picks):
+    """Recover isolated attacks whose pitch starts moving before it settles."""
+    padded = np.pad(level, (2, 1))
+    contrast = .6 * level + .4 * padded[3:] - .875 * (padded[:-3] + padded[1:-2])
+    peaks = np.where(contrast >= max(1e-5, .035 * level.max()), contrast, 0)
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(peaks, 5), 11)
+    picks = list(picks)
+    i = 0
+    for t in np.flatnonzero((peaks > 0) & (peaks == windows.max(axis=1))):
+        while i < len(picks) and picks[i][0] < t - 4:
+            i += 1
+        if (i and picks[i - 1][0] > t - 9) or t + 11 > len(pitch):
+            continue
+        early = pitch[t + 1:t + 5]
+        voiced = early[np.isfinite(early)]
+        if len(voiced) < 3:
+            continue
+        center = float(np.median(voiced))
+        midi = round(center)
+        if not 40 <= midi <= 86 or not np.any(pitch[t + 5:t + 23] > center + .55):
+            continue
+        measured = trace(pitch[t:t + 35], level[t:t + 35], midi, None)
+        if not measured:
+            continue
+        _, curve = measured
+        anchor, _, top = quick_bend(samples, pitch, t, curve, level[t:t + len(curve)], midi, None)
+        if top is None:
+            continue
+
+        # The network can fire on the destination pitch alone, or on both
+        # ends of the bend. Never remove a pick across a break in the signal.
+        current = picks[i] if i < len(picks) and picks[i][0] <= t + 4 else None
+        if current and not 0 <= current[1] - anchor <= 4:
+            continue
+        j = i + int(current is not None)
+        while j < len(picks) and picks[j][0] <= top + 2:
+            frame, target, _ = picks[j]
+            if not 0 < target - anchor <= 4 or not continuous_cycles(samples, pitch, frame):
+                break
+            j += 1
+        if current and current[1] - anchor <= 1 and j == i + 1:
+            continue
+        if j == i and j < len(picks) and picks[j][0] < t + 11:
+            continue
+        frame = current[0] if current and abs(current[0] - t) <= 2 else int(t)
+        string = picks[i][2] if j > i else None
+        if string and anchor < OPEN[string - 1]:
+            string = None
+        picks[i:j] = [(frame, anchor, string)]
+    return picks
 
 
 def rising_bend(samples, pitch, level, previous, start, midi):
@@ -239,7 +358,8 @@ def track(samples, notes, pitch):
     blocks = np.pad(samples, (0, -len(samples) % HOP)).reshape(-1, HOP)
     level = np.sqrt(np.mean(blocks ** 2, axis=1))
     events = []
-    for start, midi, string in attacks(notes, pitch, level):
+    picks = attacks(notes, pitch, level)
+    for start, midi, string in bend_attacks(samples, pitch, level, picks):
         if events and rising_bend(samples, pitch, level, events[-1], start, midi):
             continue
         # A bend returning to its original pitch can trigger the attack head
@@ -258,7 +378,9 @@ def track(samples, notes, pitch):
             continue
         midi, curve = measured
         end = min(len(samples) / RATE, (start + len(curve)) / 100)
-        bend, vibrato, depth = expression(curve, midi, level[start:start + len(curve)])
+        envelope = level[start:start + len(curve)]
+        bend, vibrato, depth = expression(curve, midi, envelope)
+        midi, bend, _ = quick_bend(samples, pitch, start, curve, envelope, midi, string, bend)
         values = tuple(round(float(m), 3) if np.isfinite(m) else None for m in curve)
         result.append(LeadNote(start / 100, midi, string or 0, end, values, bend, vibrato, depth))
 

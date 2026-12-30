@@ -1,25 +1,110 @@
 // Keep the time grid and motion tests in sync with fretline.lead.
-function continuousCycles(samples,pitch,start){
-  if(start<5||(start+5)*160>samples.length||start+5>pitch.length)return false;
+function cycleEnergy(samples,start,pitch){
+  if(start<1||(start+pitch.length)*160>samples.length)return null;
   const sample=at=>{
     const lo=Math.floor(at);
     return samples[lo]+(at-lo)*(samples[lo+1]-samples[lo]);
   };
-  let lastError=0,lastEnergy=0;
-  for(let frame=start-4;frame<start+4;frame++){
+  const blocks=[];
+  for(let frame=0;frame+1<pitch.length;frame++){
     let error=0,energy=0;
     for(let j=0;j<160;j++){
       const m=pitch[frame]+(pitch[frame+1]-pitch[frame])*j/160;
       const half=sampleRate/880*2**((69-m)/12);
-      if(!(half<160))return false;
-      const center=frame*160+j,a=sample(center-half),b=sample(center+half);
+      if(!(half<160))return null;
+      const center=(start+frame)*160+j,a=sample(center-half),b=sample(center+half);
       error+=(a-b)**2;
       energy+=a*a+b*b;
     }
-    if(frame>start-4&&!(lastError+error<.02*(lastEnergy+energy)))return false;
-    lastError=error;lastEnergy=energy;
+    blocks.push({error,energy});
   }
-  return true;
+  return blocks;
+}
+
+function continuousCycles(samples,pitch,start){
+  if(start<5||start+5>pitch.length)return false;
+  const blocks=cycleEnergy(samples,start-4,pitch.subarray(start-4,start+5));
+  return blocks&&blocks.every(({error,energy},i)=>!i||
+    error+blocks[i-1].error<.02*(energy+blocks[i-1].energy));
+}
+
+function quickBend(samples,pitch,frame,note,level,first,tuning){
+  const v=note.curve.slice(first);
+  if(v.length<11||(!note.bend&&v.length>40))return;
+  const peak=level.subarray(first,note.curve.length).reduce((a,b)=>Math.max(a,b),0);
+  const strong=(_,i)=>level[first+i]>peak*.02;
+  const clear=v.filter(strong);
+  if(clear.length<9)return;
+  const base=quantile(v.slice(0,3),.5),height=quantile(clear,.95)-base;
+  if(height<.68||height>3.75)return;
+  const crossing=q=>v.findIndex((p,i)=>strong(p,i)&&p>base+q*height);
+  const begin=crossing(.14),top=crossing(.82);
+  if(top>22)return;
+  const original=note.bend;
+  note.bend=0;
+  if(top<5||top-begin<4||clear.filter(p=>p>base+.72*height).length<3)return;
+  let speed=0;
+  for(let j=Math.max(1,begin);j<=top;j++){
+    const step=v[j]-v[j-1];
+    if(step<-.10||step>.28*height)return;
+    speed=Math.max(speed,step);
+  }
+  let last=true;
+  for(let j=0;j<=top;j++){
+    const observed=Math.abs(pitch[frame+first+j]-v[j])<.25;
+    if(!last&&!observed)return;
+    last=observed;
+  }
+  const left=Math.max(2,begin-1);
+  const blocks=cycleEnergy(samples,frame+first+left,v.slice(left,top+2));
+  if(!blocks)return;
+  const errors=blocks.map(b=>b.error/Math.max(b.energy,1e-6));
+  const [maxError,meanError]=speed>.225?[.02,.008]:[.06,.03];
+  if(Math.max(...errors)>maxError||errors.reduce((a,b)=>a+b,0)>meanError*errors.length)return;
+  const low=.5*Math.min(...v.slice(0,4).map((p,i)=>p+v[i+1]));
+  let anchor=note.midi;
+  if(anchor>40&&(!note.string||anchor>tuning[note.string-1])&&anchor-low>.45&&anchor-low<1.45)anchor--;
+  if(Math.abs(base-anchor)>.62){note.bend=original;return}
+  note.bend=original&&anchor===note.midi?original:Math.round(height*100);
+  note.midi=anchor;
+  return frame+first+top;
+}
+
+function bendAttacks(samples,pitch,level,events,tuning,peak){
+  const contrast=level.map((v,i)=>{
+    const delta=.6*v+.4*(level[i+1]??0)-.875*((level[i-1]??0)+(level[i-2]??0));
+    return delta>=Math.max(1e-5,.035*peak)?delta:0;
+  });
+  let i=0;
+  for(let t=0;t<level.length;t++){
+    if(!contrast[t]||contrast[t]<Math.max(...contrast.subarray(Math.max(0,t-5),t+6)))continue;
+    while(i<events.length&&events[i].frame<t-4)i++;
+    if((i&&events[i-1].frame>t-9)||t+11>pitch.length)continue;
+    const early=pitch.slice(t+1,t+5).filter(Number.isFinite);
+    if(early.length<3)continue;
+    const center=quantile(early,.5),midi=Math.round(center);
+    if(midi<40||midi>86||!pitch.subarray(t+5,t+23).some(v=>v>center+.55))continue;
+    const energy=level.subarray(t,t+35);
+    const trace=leadTrace(pitch.subarray(t,t+35),energy,{midi,string:0},tuning);
+    if(!trace)continue;
+    const n={midi,string:0,curve:trace.curve,bend:0};
+    const top=quickBend(samples,pitch,t,n,energy,trace.first,tuning);
+    if(top==null)continue;
+    const current=events[i]?.frame<=t+4?events[i]:null;
+    if(current&&(current.midi<n.midi||current.midi-n.midi>4))continue;
+    let j=i+(current?1:0);
+    while(j<events.length&&events[j].frame<=top+2){
+      const target=events[j];
+      if(target.midi<=n.midi||target.midi-n.midi>4||!continuousCycles(samples,pitch,target.frame))break;
+      j++;
+    }
+    if(current&&current.midi-n.midi<=1&&j===i+1)continue;
+    if(j===i&&events[j]?.frame<t+11)continue;
+    const frame=current&&Math.abs(current.frame-t)<=2?current.frame:t;
+    let string=j>i?events[i].string:0;
+    if(string&&n.midi<tuning[string-1])string=0;
+    events.splice(i,j-i,{frame,midi:n.midi,string});
+  }
 }
 
 function risingBend(samples,pitch,level,prev,e,tuning){
@@ -81,6 +166,7 @@ function leadAttacks(samples,notes,pitch,level,tuning){
       events.push({frame:t,midi,string:0});
   }
   events.sort((a,b)=>a.frame-b.frame);
+  bendAttacks(samples,pitch,level,events,tuning,peak);
   const kept=[];
   for(const e of events){
     const prev=kept.at(-1);
@@ -119,7 +205,9 @@ function leadTrace(pitch,level,event,tuning){
     if(!Number.isFinite(p)||level[j]<peak*.004)continue;
     if(Math.abs(p-12-curve[last])<.27&&level[j]<peak*.6)p-=12;
     const returning=highest>=midi+1.3&&p>=midi-.25&&p<curve[last]&&curve[last]>=midi+.5;
-    const jump=(returning?.65:.35)+.105*gap;
+    let jump=(returning?.65:.35)+.105*gap;
+    if(gap===1&&j>=2&&j+1<pitch.length&&curve[last-1]!=null&&
+       curve[last]-curve[last-1]>.12&&pitch[j+1]-p>.12)jump=.75;
     if(Math.abs(p-midi)>4||Math.abs(p-curve[last])>jump)continue;
     peak=Math.max(peak,level[j]);
     highest=Math.max(highest,p);
@@ -237,6 +325,7 @@ function trackLead(samples,notes,pitch,tuning){
     const {curve,midi,first}=measured,end=Math.min(samples.length/sampleRate,(frame+curve.length)/100);
     const note={t:frame/100,midi,string,curve,end};
     leadExpression(note,energy,first,fft);
+    quickBend(samples,pitch,frame,note,energy,first,tuning);
     note.curve=curve.map(m=>m==null?null:Math.round(m*1000)/1000);
     result.push(note);
   }
