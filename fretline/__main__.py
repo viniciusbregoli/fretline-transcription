@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .audio import read_audio, transcribe
+from .phrase import decode, load_model
 from .pitch import track_pitch
 
 
@@ -31,14 +32,21 @@ def write_pitch(writer, samples, rate, notes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wav", type=Path)
-    parser.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
+    models = parser.add_mutually_exclusive_group()
+    models.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
+    models.add_argument("--phrase-model", type=Path, help="Rescore attacks and strings using a trained forest")
     parser.add_argument("--suppress-retriggers", action="store_true",
                         help="Filter possible extra attacks during bends and vibrato")
     parser.add_argument("--pitch", action="store_true", help="Write a pitch curve instead of one row per attack")
     args = parser.parse_args()
+    if args.phrase_model and args.suppress_retriggers:
+        parser.error("The phrase model needs unfiltered attacks")
     samples, rate = read_audio(str(args.wav))
-    notes = transcribe(samples, rate, np.load(args.model, allow_pickle=False),
-                       suppress_retriggers=args.suppress_retriggers)
+    if args.phrase_model:
+        notes = decode(samples, rate, load_model(args.phrase_model))
+    else:
+        notes = transcribe(samples, rate, np.load(args.model, allow_pickle=False),
+                           suppress_retriggers=args.suppress_retriggers)
     writer = csv.writer(sys.stdout)
     if args.pitch:
         write_pitch(writer, samples, rate, notes)

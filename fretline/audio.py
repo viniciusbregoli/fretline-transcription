@@ -52,12 +52,8 @@ def continues_note(samples, rate, center, midi):
     return np.any((norm > 0) & (2 * corr > 0.90 * norm))
 
 
-def detect(samples, rate, *, suppress_retriggers=False):
-    """Return one pitch per spectral attack. Chords are a known limitation."""
-    hop = round(rate * 0.01)
-    size = round(rate * 0.04)
-    padded = np.pad(samples, (size // 2, size))
-    frames = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop]
+def spectral_flux(frames):
+    size = frames.shape[1]
     # Keep only the last spectrum across batches, including on long recordings.
     flux = np.empty(len(frames))
     previous = np.zeros((1, size // 2 + 1))
@@ -68,6 +64,16 @@ def detect(samples, rate, *, suppress_retriggers=False):
         diff = np.diff(spectrum, axis=0, prepend=previous)
         flux[first:first + len(batch)] = np.maximum(0, diff).mean(axis=1)
         previous = spectrum[-1:]
+    return flux
+
+
+def detect(samples, rate, *, suppress_retriggers=False):
+    """Return one pitch per spectral attack. Chords are a known limitation."""
+    hop = round(rate * 0.01)
+    size = round(rate * 0.04)
+    padded = np.pad(samples, (size // 2, size))
+    frames = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop]
+    flux = spectral_flux(frames)
     if flux.max() < 1e-5:
         return []
     floor = np.median(flux) + 0.09 * (np.percentile(flux, 99) - np.median(flux))
