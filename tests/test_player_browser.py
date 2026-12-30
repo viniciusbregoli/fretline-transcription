@@ -10,11 +10,13 @@ import numpy as np
 
 from fretline.audio import read_audio
 from fretline.fingering import Note
+from fretline.lead import LeadNote
 from fretline.midi import performance
+from fretline.pitch import track_pitch
 from fretline.player import document, recording_data, render
 from fretline.polyphony import TimedNote
 from fretline.samples import ATTACK, NOTES, PERIOD, load_bank
-from test_fretline import RATE, tone
+from test_fretline import RATE, pluck, tone
 
 
 @unittest.skipUnless(find_spec("playwright"), "Requires Playwright")
@@ -181,6 +183,68 @@ class PlayerBrowserTests(unittest.TestCase):
         self.assertIn("400", p.locator("#shapeHint").inner_text())
         p.keyboard.press("h")
         self.assertFalse(p.locator("#shapeApply").is_disabled())
+
+    def test_retuning_changes_only_voiced_audio_and_keeps_the_original_pitch_for_playback(self):
+        p = self.page
+        self.assertTrue(p.locator("#takeSound").is_hidden())
+        offset = np.clip((np.arange(RATE) / RATE - .1) * 8, 0, 2)
+        audio = np.r_[pluck(offset), pluck(np.zeros(RATE))]
+        curve = list(69 + offset[::160])
+        curve[63:69] = [None] * 6
+        data = recording_data(audio, RATE, [
+            LeadNote(.1, 69, 1, 1.1, tuple(curve), 200, 0, 0),
+            LeadNote(1.3, 69, 1, 2.3, (69,) * 100, 0, 0, 0),
+        ], "Retune")
+        path = self.root / "lead.html"
+        path.write_text(document(data))
+        p.goto(path.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        p.keyboard.press("z")
+        p.wait_for_function('takeSound && mode==="tab" && audio.readyState>=2')
+        self.assertEqual(p.evaluate("displayedPitch(0,55)"), 69)
+        self.assertEqual(p.locator("#tab").text_content(), "Straight take")
+
+        def render(name):
+            samples, rate = read_audio(str(self.download("w", name)))
+            self.assertEqual(rate, RATE)
+            return samples
+
+        def center(samples):
+            frames = track_pitch(samples, RATE)
+            hz = np.median([frame.hz for frame in frames if .51 < frame.time < .67])
+            return 12 * np.log2(hz / 440)
+
+        straight = render("straight.wav")
+        self.assertAlmostEqual(center(straight), 0, delta=.03)
+        p.keyboard.press("Control+k")
+        p.locator("#search").fill("edited recording")
+        p.keyboard.press("Enter")
+        p.wait_for_function('mode==="curve"')
+        dry = render("dry.wav")
+        expected = (audio * 32767).astype("<i2") / 32768
+        np.testing.assert_array_equal(dry, expected)
+        p.keyboard.press("x")
+        self.assertTrue(p.evaluate("shaping.take"))
+        for key in ["h", "2"]:
+            p.keyboard.press(key)
+        p.wait_for_function("!shaping.media.paused")
+        p.keyboard.press("Enter")
+        half = render("half.wav")
+        self.assertAlmostEqual(center(half), 1, delta=.03)
+        self.assertEqual(p.evaluate("displayedPitch(0,55)"), 70)
+        times = np.arange(len(dry)) / RATE
+        untouched = (times < .112) | (times >= 1.095) | ((times >= .73) & (times < .79))
+        np.testing.assert_array_equal(half[untouched], dry[untouched])
+        p.keyboard.press("1")
+        self.assertEqual(p.evaluate("displayedPitch(0,55)"), 71)
+        self.assertTrue(p.evaluate("song.audio===audio.src"))
+        p.keyboard.press("Control+z")
+        np.testing.assert_array_equal(render("undo.wav"), dry)
+        p.keyboard.press("Control+Shift+z")
+        p.goto(self.download("Control+s", "saved.html").as_uri())
+        p.keyboard.press("z")
+        p.wait_for_function('takeSound && mode==="curve"')
+        np.testing.assert_array_equal(render("reopened.wav"), half)
 
     def test_edit_undo_and_reference_navigation(self):
         p = self.page

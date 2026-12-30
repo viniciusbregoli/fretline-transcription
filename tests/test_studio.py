@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import wave
 
 import numpy as np
 
@@ -645,11 +646,49 @@ class StudioTests(unittest.TestCase):
             rows = list(csv.DictReader(output))
         self.assertEqual([int(row["possible_vibrato_depth_cents"] or 0) for row in rows],
                          [n.depth for n in expected])
+        p.keyboard.press("z")
+        p.wait_for_function('takeSound && mode==="tab" && audio.readyState>=2')
+        self.assertEqual(p.evaluate("[takeAudio.samples.length,takeAudio.rate]"), [len(samples), RATE])
+        p.keyboard.press("x")
+        p.keyboard.press("z")
+        self.assertTrue(p.evaluate("!shaping.take && takeSound"))
+        p.keyboard.press("Escape")
         p.keyboard.press("n")
         self.assertTrue(p.locator("#leadMode").is_checked())
         p.keyboard.press("Escape")
         p.keyboard.press("i")
         self.assertFalse(p.locator("#leadChoice").is_visible())
+
+    def test_retuned_stereo_import_preserves_channels_and_dry_samples(self):
+        p = self.page
+        t = np.arange(RATE) / RATE
+        left = moving_note(.18 * np.sin(2 * np.pi * 6 * t))
+        frame = np.rint(left * 14000).astype("<i2")
+        stereo = np.column_stack((frame * 2, frame))
+        data = io.BytesIO()
+        with wave.open(data, "wb") as source:
+            source.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
+            source.writeframes(stereo.tobytes())
+        p.keyboard.press("g")
+        p.locator("#localFile").set_input_files({"name": "stereo.wav", "mimeType": "audio/wav",
+                                                "buffer": data.getvalue()})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        p.keyboard.press("z")
+        p.wait_for_function('takeSound && mode==="tab"')
+
+        def export():
+            with p.expect_download() as saved:
+                p.keyboard.press("w")
+            with wave.open(str(saved.value.path())) as wav:
+                self.assertEqual((wav.getnchannels(), wav.getframerate(), wav.getnframes()), (2, RATE, len(stereo)))
+                return np.frombuffer(wav.readframes(len(stereo)), "<i2").reshape(-1, 2)
+
+        straight = export()
+        self.assertFalse(np.array_equal(straight, stereo))
+        np.testing.assert_allclose(straight[:, 0], 2 * straight[:, 1], atol=1)
+        p.keyboard.press("3")
+        np.testing.assert_array_equal(export(), stereo)
 
     def test_failed_import_and_escape_keep_current_song(self):
         p = self.page
