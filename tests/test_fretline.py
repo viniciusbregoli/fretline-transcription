@@ -21,6 +21,13 @@ def tone(hz=220):
     return samples
 
 
+def pluck(pitch_offset):
+    time = np.arange(RATE) / RATE
+    phase = 2 * np.pi * np.cumsum(440 * 2 ** (pitch_offset / 12)) / RATE
+    tone = sum(np.sin(n * phase) / n for n in range(1, 7))
+    return np.pad(0.4 * np.exp(-2 * time) * tone, RATE // 10)
+
+
 def wav_bytes(samples):
     output = io.BytesIO()
     with wave.open(output, "wb") as stream:
@@ -47,6 +54,24 @@ class AudioTests(unittest.TestCase):
             [(onset, pitch)] = detect(samples, rate)
             self.assertAlmostEqual(onset, 0.1, delta=0.02)
             self.assertEqual(pitch, midi)
+
+    def test_pitch_motion_keeps_the_original_attack(self):
+        time = np.arange(RATE) / RATE
+        bend = 2 * np.clip(time / 0.15, 0, 1)
+        vibrato = 0.6 * np.sin(2 * np.pi * 6 * time)
+        for curve in [bend, vibrato, 2 * np.clip((time - 0.12) / 0.3, 0, 1) + vibrato / 2]:
+            samples = pluck(curve)
+            unfiltered = detect(samples, RATE)
+            self.assertGreater(len(unfiltered), 1)
+            self.assertEqual(detect(samples, RATE, suppress_retriggers=True), unfiltered[:1])
+            self.assertEqual(unfiltered[0][1], 69)
+
+    def test_repeated_pick_on_a_ringing_note(self):
+        samples = pluck(np.zeros(RATE))
+        samples[RATE // 2:] += samples[:-RATE // 2].copy()
+        first, second = detect(samples, RATE, suppress_retriggers=True)
+        self.assertEqual((first[1], second[1]), (69, 69))
+        self.assertAlmostEqual(second[0] - first[0], 0.5, delta=0.02)
 
     def test_second_batch(self):
         samples = np.r_[np.zeros(3 * RATE), tone()]
