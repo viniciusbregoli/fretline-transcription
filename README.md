@@ -1,6 +1,6 @@
 # Fretline Transcription
 
-Turn a guitar recording into a CSV of onset, MIDI pitch, string and fret. Fretline picks one pitch per attack, then chooses strings for the whole recording using both the sound of each note and the movement of the fretting hand. Standard tuning, 22 frets, string 1 is high E.
+Turn a guitar recording into timed tablature. The neural model follows overlapping notes and measures pitch motion per string. The original melody models pick one pitch per attack. All three use standard tuning with 22 frets and number the high E string 1.
 
 ## Reproduce the benchmark
 
@@ -27,6 +27,36 @@ uv run --no-project --python 3.12 --with-requirements requirements.txt python -m
 ```
 
 The tests use short synthetic signals and an in-memory recording written into temporary archives. They can run before downloading GuitarSet.
+
+## Play chords and follow individual strings
+
+The neural model trains on both parts of each recording, 120 solos and 120 accompaniments from players 00 through 03. Training uses PyTorch. It exports weights to `runs/neural.npz` and checks the NumPy predictions against PyTorch. Use `--device mps` on Apple Silicon, `--device cuda` on an NVIDIA GPU, or omit the device for CPU training.
+
+```sh
+uv run --no-project --python 3.12 --with torch==2.16.0 --with numpy python -m fretline.neural_benchmark --train --device mps --pitch
+uv run --no-project --python 3.12 --with numpy python -m fretline my-guitar.wav --neural-model runs/neural.npz > runs/notes.csv
+uv run --no-project --python 3.12 --with numpy python -m fretline my-guitar.wav --neural-model runs/neural.npz --pitch > runs/strings.csv
+uv run --no-project --python 3.12 --with numpy python -m fretline.player --guitarset 04_BN3-119-G --comp --neural-model runs/neural.npz --output runs/rhythm.html
+```
+
+The note CSV adds `end_s`. With `--pitch` each ringing string gets a row every 10 ms. Missing measurements leave Hz and cents blank. Remove `--comp` to try the corresponding solo. Use a WAV path in place of the GuitarSet arguments for your own audio.
+
+The network sees short and long spectra every 20 ms. It checks the fundamental and its overtones for 47 candidate pitches. Separate outputs estimate attacks, sustained notes and the six strings. The decoder assigns distinct strings to notes attacked within 20 ms of the first note in a group. If no playable shape exists, stronger attacks take priority. A new note on a string ends its previous note.
+
+During a gradual rise, the pitch can leave its original semitone before the string stops ringing. Fretline follows a continuous dominant voice through these cases. For chords, it estimates tuning from nearby peaks of the first six partials. Notes with shared overtones, unisons, fast slides and bends in chords remain difficult. Pitch motion cannot establish the technique a guitarist used.
+
+### Neural development results
+
+These are pooled microphone results on player 04, used for model selection. Adding an end check requires the release to fall within 50 ms or 20% of the reference duration, whichever is larger, using the same onset matches.
+
+| Part | Reference | Predicted | Note F1 | Tab F1 | Note F1 with end | Tab F1 with end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 solos | 2,584 | 2,511 | 88.36% | 81.84% | 79.69% | 74.03% |
+| 30 rhythm parts | 7,669 | 7,726 | 77.99% | 72.17% | 55.51% | 51.45% |
+
+For overlapping notes, count each annotated string once per 10 ms frame with at least two strings sounding. On rhythm guitar, holding the detected fret pitch matched 64,271 of 216,846 such frames within 10 cents (29.64%). Following the individual curves matched 129,423 (59.68%). These are recall figures. Missing strings count as misses. The benchmark also reports frame F1 including extra predictions, with a match requiring the correct string.
+
+Run `python -m fretline.neural_benchmark --pitch` in the NumPy environment to score saved weights. For a different split, train with `--player 03 --model runs/neural-without-03.npz` to exclude 03 from fitting. The benchmark checks the saved training players before scoring. Device and library differences can affect training. Player 05 stays reserved.
 
 ## Rescore attacks with the pitch curve
 
@@ -77,11 +107,13 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 
 Use E to pause and edit a note. Click an outlined fret or choose its string by number. J and K move between notes while editing. Play or Esc leaves the editor. Ctrl also works in place of Cmd. Save copy embeds the changes and recording in a new HTML file. The original stays untouched. The CSV includes your new positions. MIDI keeps the same pitches and timing.
 
+Click a fret number in the scrolling tab to select one note of a chord. J and K visit every note even at a shared attack time. A choice marked “swap” moves a second note to the first string. Choices that would leave two notes ringing on the same string are disabled. Undo reverses both changes. Neural exports use one MIDI channel per string so pitch bends and releases stay independent.
+
 The optional interaction tests use Playwright and its Chromium headless shell. With Chromium installed, run `uv run --no-project --python 3.12 --with playwright --with-requirements requirements.txt python -m unittest discover -s tests`.
 
 The mint marker shows the current fingering. In GuitarSet mode an amber ring marks a different annotated position for the same pitch. The player pairs each detected note with the earliest unused annotation at that pitch within 50 ms. This comparison starts from predictions, so missed notes have no marker. Reference annotations never enter the decoder.
 
-Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. The MIDI file uses a four-semitone pitch wheel range and sustains each note to the following attack or the end of the file. Rests and overlapping strings are approximate.
+Pitch motion markers are listening suggestions. A rise may be a slide or a tracking error. A repeated oscillation may be vibrato. Neither is a verified technique label. MIDI uses a four-semitone pitch wheel range. The phrase model sustains each note to the following attack or the end of the file. Neural playback uses estimated releases.
 
 ## Continuous pitch
 
