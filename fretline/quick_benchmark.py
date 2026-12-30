@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from . import lead
-from .curves import melody
+from .curves import HOP, melody
 from .expression_benchmark import waveform
 from .fingering import OPEN
 from .network import load_model
@@ -19,7 +19,7 @@ from .spectrum import RATE
 EXAMPLES = ("bend", "release", "slide", "jump", "pick", "vibrato")
 
 
-def pluck(kind, midi, steps, duration, saturated, rng):
+def render(kind, midi, steps, duration, saturated, rng):
     detuning = rng.uniform(-.12, .22)
     t = np.arange(round(duration * RATE)) / RATE
     width = min(.16, .45 * duration)
@@ -43,12 +43,31 @@ def pluck(kind, midi, steps, duration, saturated, rng):
     x = waveform(t, frequency, rng)
     if kind == "pick":
         cut = round((start + .5 * width) * RATE)
-        x[cut:] = waveform(t[:-cut], frequency[cut:] * 2 ** (steps / 12), rng)
+        frequency[cut:] *= 2 ** (steps / 12)
+        x[cut:] = waveform(t[:-cut], frequency[cut:], rng)
     if saturated:
         x = np.tanh(2 * x)
     x *= np.clip((duration - t) / .016, 0, 1)
     x = np.pad(.6 * x / abs(x).max(), RATE // 10)
-    return x + rng.normal(0, .0015, len(x))
+    return x + rng.normal(0, .0015, len(x)), 69 + 12 * np.log2(frequency[::HOP] / 440)
+
+
+def pluck(kind, midi, steps, duration, saturated, rng):
+    return render(kind, midi, steps, duration, saturated, rng)[0]
+
+
+def measure_motion(counts, truth, steps, note):
+    # Omit the 20 ms at each edge where half the pitch window is silent.
+    # A missed pick or a truncated release still costs every missing frame.
+    counts["frames"] += len(truth) - 4
+    if note is None:
+        return
+    counts["height_error_cents"] += abs(note.bend - 100 * steps)
+    for index, target in enumerate(truth[2:-2], start=2):
+        frame = 10 + index - round(note.time * 100)
+        if 0 <= frame < len(note.curve) and note.curve[frame] is not None:
+            counts["tracked"] += 1
+            counts["within_5_cents"] += int(abs(note.curve[frame] - target) <= .05)
 
 
 def evaluate(seed, model=None, *, offset=0, pitches=(45, 52, 59, 62, 68, 76)):
@@ -57,7 +76,7 @@ def evaluate(seed, model=None, *, offset=0, pitches=(45, 52, 59, 62, 68, 76)):
         rng = np.random.default_rng(seed)
         counts = Counter()
         for midi, steps, duration, saturated in product(pitches, (1, 2, 3), (.16, .21, .26, .32, .48), (False, True)):
-            x = pluck(kind, midi, steps, duration, saturated, rng)
+            x, truth = render(kind, midi, steps, duration, saturated, rng)
             if model is None:
                 # Propose a single pick even for the controls. The detector
                 # must reject steps without help from a second onset.
@@ -72,6 +91,7 @@ def evaluate(seed, model=None, *, offset=0, pitches=(45, 52, 59, 62, 68, 76)):
             if kind in ("bend", "release"):
                 counts["matches"] += int(bool(hits))
                 counts["within_20"] += int(bool(hits) and abs(hits[0].bend - 100 * steps) <= 20)
+                measure_motion(counts, truth, steps, hits[0] if hits else None)
         results[kind] = counts
     return results
 

@@ -1,14 +1,24 @@
+from collections import Counter
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
 from fretline.expression_benchmark import EXERCISES, boundaries, markers, pluck, score, shifted_boundaries
-from fretline.quick_benchmark import evaluate
+from fretline.lead import LeadNote
+from fretline.quick_benchmark import evaluate, measure_motion
 from fretline.spectrum import RATE
 
 
 class ExpressionBenchmarkTests(unittest.TestCase):
+    def test_quick_motion_counts_missing_frames_and_aligns_a_late_pick(self):
+        note = LeadNote(.12, 62, 3, .15, (62., None, 63.), 98, 0, 0)
+        counts = Counter()
+        truth = [62, 62, 62, 62.5, 63, 63, 63, 63]
+        measure_motion(counts, truth, 1, note)
+        measure_motion(counts, truth, 1, None)
+        self.assertEqual(counts, dict(frames=8, tracked=2, within_5_cents=2, height_error_cents=2))
+
     def test_quick_benchmark_counts_controls_and_offsets_separately(self):
         totals = evaluate(446, pitches=(62,), offset=1)
         for kind in ["bend", "release"]:

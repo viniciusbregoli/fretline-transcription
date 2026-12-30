@@ -11,11 +11,22 @@ from fretline.lead import contours, expression, trace, track
 from fretline.player import recording_data
 from fretline.polyphony import TimedNote
 from fretline.quick_benchmark import pluck as quick_pluck
+from fretline.quick_benchmark import render
 from fretline.spectrum import RATE
 from test_fretline import pluck
 
 
 class LeadTests(unittest.TestCase):
+    def test_fast_release_tracks_the_turn_without_flattening_the_peak(self):
+        for midi, string in [(45, 6), (62, 3)]:
+            with self.subTest(midi=midi):
+                samples, truth = render("release", midi, 2, .16, False, np.random.default_rng(117))
+                events = [TimedNote(.1, midi, string, .26)]
+                note, = track(samples, events, melody(samples, events))
+                self.assertAlmostEqual(note.bend, 200, delta=4)
+                self.assertEqual(note.time, .1)
+                np.testing.assert_allclose(note.curve[2:14], truth[2:-2], atol=.04)
+
     def test_short_bend_keeps_the_original_fret_and_one_continuous_pitch(self):
         samples = quick_pluck("bend", 62, 3, .16, False, np.random.default_rng(117))
         first = TimedNote(.1, 62, 3, .18)
