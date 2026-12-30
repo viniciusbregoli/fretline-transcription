@@ -34,6 +34,7 @@ KERNELS = LAYOUTS["compact"].kernels
 class Network:
     layers: list
     architecture: str = "compact"
+    string_profiles: np.ndarray | None = None
 
 
 def unpack(model):
@@ -49,6 +50,11 @@ def load_model(path: Path):
         if name not in LAYOUTS:
             raise ValueError(f"Unknown network architecture: {name}")
         layout = LAYOUTS[name]
+        profiles = data.get("string_profiles")
+        if profiles is not None:
+            if (profiles.ndim != 2 or profiles.shape[0] < 2 or profiles.shape[1] != 6
+                    or profiles.dtype.kind not in "fiu" or not ((profiles > 0) & (profiles < 100)).all()):
+                raise ValueError("Expected two or more string profiles with six positive coefficients each")
         try:
             layers = [(data[f"weight{i}"], data[f"bias{i}"]) for i in range(len(layout.kernels))]
         except KeyError as error:
@@ -60,7 +66,7 @@ def load_model(path: Path):
         channels = len(bias)
     if channels != 8:
         raise ValueError("Expected attack, sustain and six string scores")
-    return Network(layers, name)
+    return Network(layers, name, profiles)
 
 
 def predict(features, model):
