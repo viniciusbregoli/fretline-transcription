@@ -18,13 +18,14 @@ from fretline.lead import LeadNote, transcribe as transcribe_lead
 from fretline.library import document as collection
 from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
 from fretline.player import document, recording_data
-from fretline.polyphony import TimedNote, transcribe
+from fretline.polyphony import TimedNote, decode, transcribe
 from fretline.studio import package
 from test_calibration import STRETCH, pluck, six_strings
 from test_curves import octave_vibrato
 from test_double_stops import bent_pair
 from test_fretline import RATE, tone, wav_bytes
 from test_fretline import pluck as moving_note
+from test_neural import activations
 
 
 def fundamental_model():
@@ -721,6 +722,26 @@ class StudioTests(unittest.TestCase):
             rows = list(csv.DictReader(output))
         self.assertEqual(int(rows[0]["string"]), expected[0].string)
         self.assertAlmostEqual(float(rows[len(rows) // 2]["hz"]), 440, delta=1)
+
+    def test_worker_and_python_keep_ringing_notes_on_separate_strings(self):
+        logits = activations((1, 43, 69, 1), (5, 20, 50, 4), (10, 43, 67, 1), (10, 44, 45, 5))
+        expected = decode(logits, 1)
+        payload = base64.b64encode(logits.astype("<f4").tobytes()).decode()
+        actual = self.page.evaluate("""data=>new Promise((resolve,reject)=>{
+          const src=$("transcriber").textContent+`
+            self.onmessage=({data:{logits,model}})=>{
+              const raw=Uint8Array.from(atob(logits),c=>c.charCodeAt(0));
+              postMessage(decode(new Float32Array(raw.buffer),model,1));
+            };
+          `;
+          const url=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));
+          const worker=new Worker(url);
+          worker.onmessage=e=>{worker.terminate();URL.revokeObjectURL(url);resolve(e.data)};
+          worker.onerror=e=>reject(new Error(e.message));
+          worker.postMessage({logits:data,model:studioModel});
+        })""", payload)
+        self.assertEqual(actual, [dict(t=n.time, end=n.end, midi=n.midi, string=n.string, fret=n.fret)
+                                  for n in expected])
 
     def test_worker_and_python_agree_on_an_octave_with_vibrato(self):
         p = self.page

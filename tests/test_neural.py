@@ -204,6 +204,20 @@ class PolyphonyTests(unittest.TestCase):
         logits[9, 1, 1] = -10
         self.assertEqual(decode(logits, 0.75), [TimedNote(0.1, 41, 6, 0.4), TimedNote(0.4, 42, 6, 0.75)])
 
+    def test_a_string_keeps_ringing_across_an_intervening_note_and_a_chord(self):
+        logits = activations((1, 43, 69, 1), (5, 20, 50, 4), (10, 43, 67, 1), (10, 44, 45, 5))
+        logits[6, 29, 1] = -10
+        first, middle, bass, last = decode(logits, 1)
+        self.assertEqual([first.string, middle.string, bass.string, last.string], [1, 4, 5, 2])
+        self.assertEqual(first.end, .86)
+        self.assertEqual(last.time, .2)
+
+    def test_short_tails_and_repeated_picks_allow_string_reuse(self):
+        for stop, pitch in [(11, 67), (43, 69)]:
+            first, second = decode(activations((1, stop, 69, 1), (10, 43, pitch, 1)), 1)
+            self.assertEqual((first.string, second.string), (1, 1))
+            self.assertEqual(first.end, second.time)
+
     def test_peak_ties_short_noise_and_file_edges(self):
         logits = activations((0, 10, 41, 6), (12, 13, 40, 6), (49, 50, 42, 6))
         logits[1, 1, 0] = 8

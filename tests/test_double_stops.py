@@ -25,7 +25,8 @@ def bent_pair(interval=2, *, delay=0, exercise=7):
 
 class DoubleStopTests(unittest.TestCase):
     def test_two_picks_can_ring_together_despite_the_same_string_prediction(self):
-        y = activations((1, 43, 69, 1), (10, 43, 67, 1))
+        # Separating these pitches requires more than a four-fret span.
+        y = activations((1, 43, 68, 1), (10, 43, 67, 1))
         self.assertEqual(decode(y, 1)[0].end, .2)
         first, second = decode(y, 1, pairs=True)
         self.assertNotEqual(first.string, second.string)
