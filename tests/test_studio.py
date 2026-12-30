@@ -538,6 +538,24 @@ class StudioTests(unittest.TestCase):
         self.assertIn("release about 200 ms early", hints[1])
         self.assertIn("within 5¢", hints[2])
 
+    def test_slide_practice_measures_the_landing_from_the_pick(self):
+        p = self.page
+        p.keyboard.press("f")
+        hints = p.evaluate("""()=>{
+          const note=(land,slide=-3)=>({midi:62,slide,string:3,fret:7,curve:Array.from({length:65},
+            (_,i)=>i>=land||i===15?62+slide:62)});
+          const target=note(35);
+          return [note(25),note(44),note(35),note(35,2),note(35,0)].map(n=>{
+            compareRecording(new Blob(),{notes:[n]});
+            return practiceHint(target,n,comparePitch(target,n));
+          });
+        }""")
+        self.assertIn("100 ms early", hints[0])
+        self.assertIn("90 ms late", hints[1])
+        self.assertIn("within 50 ms", hints[2])
+        self.assertIn("fret 7 to 4", hints[3])
+        self.assertIn("No clear slide", hints[4])
+
     def test_matching_a_file_preserves_edits_and_leaves_the_reply_out_of_the_copy(self):
         p = self.page
         for key in ["e", "3", "Escape", "f"]:
