@@ -269,7 +269,8 @@ function preparePaper(){
   const {score}=reading;
   title.textContent=song.title;
   byline.textContent=[song.part,(score.free?"Free, guide at ":"")+score.bpm+" BPM",score.beats+"/4","Standard tuning",
-    "b = bend","~ = vibrato",notes.some(n=>n.slide)?"/ \\ = slide":""].filter(Boolean).join("   /   ");
+    "b = bend",notes.some(n=>n.prebend)?"pb = pre-bend and release":"",
+    "~ = vibrato",notes.some(n=>n.slide)?"/ \\ = slide":""].filter(Boolean).join("   /   ");
   const rows=document.createElement("div"),credit=document.createElement("p");
   rows.className="printedBars";
   drawBars(score,rows,1010,true);

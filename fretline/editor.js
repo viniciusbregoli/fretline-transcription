@@ -10,13 +10,15 @@ function alternatives(midi){
     .filter(pos=>pos.fret>=0&&pos.fret<=22);
 }
 
-function slideFits(fret,slide){
-  return !slide||fret>0&&fret+slide>=1&&fret+slide<=22;
+function motionConflict(fret,{slide,prebend}){
+  if(slide&&(!fret||fret+slide<1||fret+slide>22))return "Keep both ends of the slide between frets 1 and 22.";
+  if(prebend&&!fret)return "Choose a fretted position to pre-bend the string.";
+  return "";
 }
 
 function changeSet(index,string){
   const from=notes[index];
-  if(!slideFits(from.midi-openStrings[string-1],from.slide))return [];
+  if(motionConflict(from.midi-openStrings[string-1],from))return [];
   const changes=[{index,before:from.string,after:string}];
   if(!independent||from.string===string)return changes;
   // Reassign a chord tone only when both strings remain playable throughout.
@@ -25,7 +27,7 @@ function changeSet(index,string){
     const other=notes[i];
     if(other.string!==string||!overlaps(from,other))continue;
     const fret=other.midi-openStrings[from.string-1];
-    if(fret<0||fret>22||!slideFits(fret,other.slide))return [];
+    if(fret<0||fret>22||motionConflict(fret,other))return [];
     if(notes.some(n=>n!==from&&n.string===from.string&&overlaps(n,other)))return [];
     changes.push({index:i,before:string,after:from.string});
   }
@@ -169,6 +171,7 @@ function applyEdit(changes,undo=false){
       if(!value.measured)delete note.measured;
       if(value.depth==null)delete note.depth;
       if(!value.slide)delete note.slide;
+      if(!value.prebend)delete note.prebend;
     }else{
       note.string=value;
       note.fret=note.midi-openStrings[note.string-1];
@@ -197,8 +200,8 @@ function chooseString(string){
   }
   const changes=changeSet(index,string);
   if(!changes.length){
-    $("status").textContent=slideFits(note.midi-openStrings[string-1],note.slide)?
-      "String "+string+" is occupied and the notes cannot swap.":"The slide needs frets 1 to 22 on the same string.";
+    $("status").textContent=motionConflict(note.midi-openStrings[string-1],note)||
+      "String "+string+" is occupied and the notes cannot swap.";
     return;
   }
   $("status").textContent=changes.length>1?"Swapped the overlapping notes.":"";

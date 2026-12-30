@@ -68,13 +68,15 @@ function fretSymbol(n){
 }
 
 function tabSymbol(n){
-  const target=n.fret+Math.round(n.bend/50)/2;
-  return fretSymbol(n)+(n.bend?"b"+target:"")+(n.vibrato?"~":"");
+  const target=n.fret+Math.round((n.prebend||n.bend)/50)/2;
+  const bend=n.prebend?"pb"+target+"r"+n.fret:n.bend?"b"+target:"";
+  return fretSymbol(n)+bend+(n.vibrato?"~":"");
 }
 
 function textScore(score,title,part){
   const lines=[title+(part?" / "+part:""),(score.free?"Free, guide at ":"")+score.bpm+" BPM   "+score.beats+"/4   Standard tuning",
-    "b = bend toward fret   ~ = vibrato   / = slide up   \\ = slide down   = = held note",""];
+    "b = bend toward fret   pb = pre-bend   r = release   ~ = vibrato",
+    "/ = slide up   \\ = slide down   = = held note",""];
   const {ticks,steps}=score;
   for(const bar of score.bars){
     const rows=Array.from({length:7},()=>Array(ticks).fill(""));

@@ -3,7 +3,7 @@ let correcting=null;
 
 function recordedNote(n){
   if(n.added)return null;
-  return n.played??(n.measured?{...n,slide:0,...n.measured,measured:null}:n);
+  return n.played??(n.measured?{...n,slide:0,prebend:0,...n.measured,measured:null}:n);
 }
 
 function stretch(values,size,delta=0){
@@ -171,10 +171,9 @@ function updateNote(typing=false){
   const changed=!before||t!==before.t||end!==before.end||string!==before.string||fret!==before.fret;
   const message=remove?"Apply to remove the pick. You can undo it later.":
     s.invalid?"Enter a fret from 0 to 22 and keep the note within the recording.":
-    !slideFits(fret,draft.slide)?"Keep both ends of the slide between frets 1 and 22.":
-    conflict?(song.lead?"Lead notes cannot overlap.":"String "+string+" is in use.")+
+    motionConflict(fret,draft)||(conflict?(song.lead?"Lead notes cannot overlap.":"String "+string+" is in use.")+
       " "+nameOf(conflict.midi)+" rings from "+conflict.t.toFixed(2)+" to "+conflict.end.toFixed(2)+" s.":
-    draft.vibrato*hop>=.5?"Lengthen this note to preserve the vibrato.":"";
+    draft.vibrato*hop>=.5?"Lengthen this note to preserve the vibrato.":"");
   const blocked=Boolean(message)&&!remove;
   if(!typing){
     $("noteFret").value=fret;

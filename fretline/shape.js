@@ -7,12 +7,13 @@ function canShape(note){
 
 function pitchLabel(note){
   const slide=note.slide?"Slide "+(note.slide>0?"+":"")+note.slide+(Math.abs(note.slide)===1?" fret":" frets"):"";
-  return [slide,note.bend?"+"+note.bend+"¢":"",note.vibrato?note.vibrato+" Hz":"",
+  const release=note.prebend?"Pre-bend +"+note.prebend+"¢ · Release":"";
+  return [slide,release,note.bend?"+"+note.bend+"¢":"",note.vibrato?note.vibrato+" Hz":"",
     note.vibrato&&note.depth?"±"+note.depth+"¢":""].filter(Boolean).join(" · ");
 }
 
-function pitchData({curve,bend,vibrato,depth,slide}){
-  return {curve,bend,vibrato,...(depth==null?{}:{depth}),...(slide?{slide}:{})};
+function pitchData({curve,bend,vibrato,depth,slide,prebend}){
+  return {curve,bend,vibrato,...(depth==null?{}:{depth}),...(slide?{slide}:{}),...(prebend?{prebend}:{})};
 }
 
 function sameCurve(a,b){
@@ -35,8 +36,9 @@ function fitPitch(source,destination,gain){
     return Math.round(1000*(base+clamp(delta,-span,span)))/1000;
   });
   const bend=Math.round(source.bend*gain),depth=Math.round((source.depth||0)*gain);
+  const prebend=Math.round((source.prebend||0)*gain);
   const vibrato=gain?Math.round(source.vibrato*ratio*10)/10:0;
-  return {curve,bend,vibrato,depth,limited,...(slide?{slide}:{})};
+  return {...pitchData({curve,bend,vibrato,depth,slide,prebend}),limited};
 }
 
 function vibratoCycle(note){
@@ -171,14 +173,16 @@ function shapeControls(layer){
   const s=shaping,note=s.source;
   s.layer=layer;
   s.slide=Boolean(!layer&&note.slide);
-  s.unit=layer?s.cycle.depth:s.slide?Math.abs(note.slide):note.bend||note.depth||100;
-  s.cents=Boolean(layer||note.bend||note.depth);
-  amount.max=s.slide?11:layer?Math.max(100,s.unit):note.bend?400:note.depth?Math.max(100,note.depth):250;
+  const height=note.prebend||note.bend;
+  s.unit=layer?s.cycle.depth:s.slide?Math.abs(note.slide):height||note.depth||100;
+  s.cents=Boolean(layer||height||note.depth);
+  amount.max=s.slide?11:layer?Math.max(100,s.unit):height?400:note.depth?Math.max(100,note.depth):250;
   amount.value=s.unit;
   $("shapeLayer").setAttribute("aria-pressed",layer);
   $("shapeFlat").firstElementChild.textContent=layer?"No vibrato":"Straight";
-  $("amountLabel").textContent=s.slide?"Slide distance":layer?"Added vibrato depth":note.bend?"Bend height":note.depth?"Vibrato depth":"Pitch movement";
-  $("shapeHalf").hidden=$("shapeWhole").hidden=layer||!note.bend;
+  $("amountLabel").textContent=s.slide?"Slide distance":layer?"Added vibrato depth":note.prebend?"Pre-bend height":
+    note.bend?"Bend height":note.depth?"Vibrato depth":"Pitch movement";
+  $("shapeHalf").hidden=$("shapeWhole").hidden=layer||!height;
   updateShape();
 }
 
@@ -199,7 +203,7 @@ function updateShape(){
   const same=sameCurve(draft.curve,n.curve);
   const tooFast=draft.vibrato*hop>=.5;
   const missing=!draft.curve.some(p=>p!=null);
-  const offNeck=!slideFits(n.fret,draft.slide);
+  const offNeck=motionConflict(n.fret,draft);
   const invalid=tooFast||missing||draft.limited||offNeck;
   $("shapeApply").disabled=same||invalid;
   $("shapeCopy").disabled=invalid;
@@ -208,7 +212,7 @@ function updateShape(){
   const fit=s.layer||s.source.curve.length===n.curve.length?"":" Fitted to this note’s duration.";
   $("shapeHint").textContent=tooFast?"This note is too short to preserve the vibrato. Try a longer note.":
     missing?"There is no measured pitch in this selection. Try copying a different curve.":
-    offNeck?"Keep both ends of the slide between frets 1 and 22. Try another string or a shorter slide.":
+    offNeck?offNeck+" Try another string.":
     draft.limited?"Reduce the amount to stay within the MIDI range of ±"+(draft.slide?1200:400)+"¢.":
     s.layer?"Repeating one measured cycle at "+s.source.vibrato+" Hz over the existing pitch.":
     s.name+" · "+target+(same?"Copy this pitch to try it on another note.":"Preview only. Apply to change the tab.")+fit;
@@ -325,7 +329,7 @@ function shapeActions(){
   if(!s.reply)actions.push(["J","Previous note",()=>chooseShape(-1),"shapePrevious"],
     ["K","Next note",()=>chooseShape(1),"shapeNext"]);
   if(s.cycle)actions.push(["A","Layer the vibrato at its original rate",()=>shapeControls(!s.layer),"shapeLayer"]);
-  if(s.source.bend&&!s.layer)actions.push(["H","Half step bend",()=>set(100),"shapeHalf"],
+  if((s.source.bend||s.source.prebend)&&!s.layer)actions.push(["H","Half step bend",()=>set(100),"shapeHalf"],
     ["W","Whole step bend",()=>set(200),"shapeWhole"]);
   return actions;
 }

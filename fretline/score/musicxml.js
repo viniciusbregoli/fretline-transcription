@@ -49,6 +49,14 @@ function bendRelease(n){
 function xmlTechnique(technical,n){
   // The arrival is part of the same pluck, so there is no second note to tie to.
   if(n.slide)xmlChild(technical,"other-technical","Slide to fret "+(n.fret+n.slide));
+  if(n.prebend){
+    const before=xmlChild(technical,"bend");
+    xmlChild(before,"bend-alter",-n.prebend/100);
+    xmlChild(before,"pre-bend");
+    const down=xmlChild(technical,"bend");
+    xmlChild(down,"bend-alter",-n.prebend/100);
+    xmlChild(down,"release");
+  }
   if(n.bend){
     xmlChild(xmlChild(technical,"bend"),"bend-alter",n.bend/100);
     const release=bendRelease(n);

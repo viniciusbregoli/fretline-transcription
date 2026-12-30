@@ -146,7 +146,7 @@ function swapComparison(){
 function bendTiming(note){
   const start=note.curve.slice(0,10).filter(p=>p!=null).sort((a,b)=>a-b);
   if(start.length<3)return [-1,-1];
-  const half=start[Math.floor(start.length/2)]+note.bend/200;
+  const half=start[Math.floor(start.length/2)]+(note.prebend?-note.prebend:note.bend)/200;
   // Look for a sustained crossing, so one pitch spike cannot set the timing.
   function crossing(from,up){
     let streak=0;
@@ -157,6 +157,7 @@ function bendTiming(note){
     }
     return -1;
   }
+  if(note.prebend)return [-1,crossing(0,false)];
   const rise=crossing(0,true);
   return [rise,rise<0?-1:crossing(rise+4,false)];
 }
@@ -177,6 +178,19 @@ function practiceHint(target,other,metrics){
   if(state.comparison===state.tab)
     return "The gold line is the written note held at a fixed pitch. Record your own version to compare it with the performance.";
   const intro=state.reply.count>1?"Using the longest of "+state.reply.count+" notes. ":"";
+  if(target.prebend){
+    const end=nameOf(target.midi);
+    if(!other.prebend)return intro+"Bend before picking, then release to "+end+".";
+    if(other.midi!==target.midi)return intro+"Aim to finish on "+end+". Your release ended on "+nameOf(other.midi)+".";
+    const difference=other.prebend-target.prebend;
+    if(Math.abs(difference)>20)return intro+"Your pre-bend was "+Math.abs(difference)+"¢ "+
+      (difference>0?"higher":"lower")+" than the recorded rise.";
+    const a=bendTiming(target)[1],b=bendTiming(other)[1],delay=10*(b-a);
+    if(a<0||b<0)return intro+"Hold the release until "+end+" rings.";
+    if(Math.abs(delay)>=60)return intro+"You released halfway to "+end+" about "+Math.abs(delay)+" ms "+
+      (delay>0?"late.":"early.");
+    return intro+"The pre-bend was within 20¢ and the release within 50 ms of the recording.";
+  }
   if(other.midi!==target.midi)
     return intro+"You started on "+nameOf(other.midi)+". Aim for "+nameOf(target.midi)+" before following the pitch.";
   if(metrics.coverage<85)

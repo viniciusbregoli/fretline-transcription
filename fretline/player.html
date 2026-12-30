@@ -361,7 +361,7 @@ function current(t){
   if(selected>=0&&Math.abs(t-notes[selected].t)<.002)return selected;
   const active=sounding(t);
   if(song.pairs){
-    const moving=active.find(i=>notes[i].bend||notes[i].measured?.bend)??
+    const moving=active.find(i=>notes[i].bend||notes[i].measured?.bend||notes[i].prebend||notes[i].measured?.prebend)??
       active.find(i=>notes[i].vibrato||notes[i].measured?.vibrato);
     if(moving!=null)return moving;
   }
@@ -480,7 +480,7 @@ function roll(t,active){
     occupied[n.string]=p+width/2;
     if(independent&&x(end(i))>p+width/2)line(p,v,x(end(i))-2,v,on?"#79b995":"#4f695a",3);
     tabHits.push({x:p,y:v,index:i,width});
-    if(n.bend||n.vibrato)label(n.bend?"↗":"~",p,v-15,gold,14,600);
+    if(n.bend||n.vibrato||n.prebend)label(n.prebend?"↘":n.bend?"↗":"~",p,v-15,gold,14,600);
 
     ctx.fillStyle=on?mint:"#151917";ctx.beginPath();ctx.roundRect(p-width/2,v-8.5,width,17,4);ctx.fill();
     if(i===active&&independent){ctx.strokeStyle=gold;ctx.lineWidth=1.5;ctx.stroke()}
@@ -566,6 +566,7 @@ function neck(i,t){
 function tag(n){
   if(n.measured)return "Edited · "+(pitchLabel(n)||"Pitch curve");
   if(n.slide)return pitchLabel(n).replace("Slide","Slide?");
+  if(n.prebend)return pitchLabel(n).replace("Pre-bend","Pre-bend?");
   const motion=n.vibrato<3?"Slow motion? ":"Vibrato? ";
   const depth=n.depth?" ±"+n.depth+"¢":"";
   return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?motion+n.vibrato+" Hz"+depth:""].filter(Boolean).join(" · ");
@@ -687,10 +688,13 @@ function download(file,url){
 function tabCSV(){
   const depth=song.lead||song.pairs||notes.some(n=>n.measured&&n.depth);
   const slides=notes.some(n=>n.slide);
+  const raised=notes.some(n=>n.prebend);
   const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",
-    ...(independent?[n.end]:[]),...(depth?[n.depth||""]:[]),...(slides?[n.slide?n.fret+n.slide:""]:[])].join(","));
+    ...(independent?[n.end]:[]),...(depth?[n.depth||""]:[]),...(slides?[n.slide?n.fret+n.slide:""]:[]),
+    ...(raised?[n.prebend||""]:[])].join(","));
   const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"")+
-    (depth?",possible_vibrato_depth_cents":"")+(slides?",possible_slide_to_fret":"");
+    (depth?",possible_vibrato_depth_cents":"")+(slides?",possible_slide_to_fret":"")+
+    (raised?",possible_prebend_cents":"");
   saveRows("csv",[header,...rows]);
 }
 function saveRows(name,rows){
@@ -755,7 +759,7 @@ function configureRecording(){
     bottom=Math.min(bottom,n.midi-2+low);
     topPitch=Math.max(topPitch,n.midi+Math.max(4,high+1));
     lowCents=Math.min(lowCents,low*100-50);
-    highCents=Math.max(highCents,high*100+50);
+    highCents=Math.max(highCents,high*100+50,(n.prebend||0)+50,(n.measured?.prebend||0)+50);
   }
   ringingUntil.length=0;
   for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
