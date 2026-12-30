@@ -1,11 +1,11 @@
 const bank=JSON.parse($("soundbank").textContent);
 let useSamples=Boolean(bank),plucks=null,previewNote=null,soloString=null;
 
-function electricNote(samples,rate,start,stop,index,expressive,preview){
+function electricNote(samples,rate,start,stop,n,curve){
   if(!plucks)plucks=new Int16Array(Uint8Array.from(atob(bank.waves),c=>c.charCodeAt(0)).buffer);
-  const n=notes[index],{attack,period}=bank;
+  const {attack,period}=bank;
   const base=((6-n.string)*bank.frets+n.fret)*(attack+period);
-  const first=Math.round(n.t/hop),stride=bank.rate/rate;
+  const stride=bank.rate/rate;
   const cycleStep=period*hz(n.midi)/bank.rate;
   const decay=1.4/Math.max(.7,(stop-start)/rate-attack/bank.rate);
   let position=0,ratio=1;
@@ -14,8 +14,8 @@ function electricNote(samples,rate,start,stop,index,expressive,preview){
   for(let frame=0,k=start;k<stop;frame++){
     const until=Math.min(stop,start+Math.round((frame+1)*hop*rate));
     let next=ratio;
-    if(expressive){
-      const pitch=preview?preview[frame+1]:pitchAt(index,first+frame+1);
+    if(curve){
+      const pitch=curve[frame+1];
       if(pitch!=null&&Math.abs(pitch-n.midi)<=4)next=2**((pitch-n.midi)/12);
     }
     const change=(next-ratio)/(until-k);
@@ -50,23 +50,30 @@ function followLevel(samples,rate,start,stop,levels){
 // The two takes share a pluck envelope so only intonation changes.
 function synthesize(expressive,only=null,string=null,preview=null){
   const from=only===null?0:notes[only].t,until=only===null?duration:end(only);
+  const list=only===null?notes:[notes[only]];
+  return renderTab(list,from,until,expressive,string,preview);
+}
+
+function renderTab(list,from,until,expressive=true,string=null,preview=null){
   const rate=22050, count=Math.ceil((until-from)*rate),samples=new Float32Array(count);
-  notes.forEach((n,i)=>{
-    if(only!==null&&only!==i)return;
+  list.forEach((n,i)=>{
     if(string!==null&&n.string!==string)return;
-    const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((end(i)-from)*rate));
+    const release=n.end??list[i+1]?.t??until;
+    const first=Math.round(n.t/hop);
+    const curve=expressive?(preview??n.curve??pitch.slice(first,Math.round(release/hop))):null;
+    const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((release-from)*rate));
     if(useSamples){
-      electricNote(samples,rate,start,stop,i,expressive,preview);
+      electricNote(samples,rate,start,stop,n,curve);
       if(n.levels?.length)followLevel(samples,rate,start,stop,n.levels);
       return;
     }
     // Long releases and vibrato need to remain audible in both listening modes.
-    const decay=Math.min(2.9,3.2/Math.max(.01,end(i)-n.t));
+    const decay=Math.min(2.9,3.2/Math.max(.01,release-n.t));
     let phase=0,f=hz(n.midi);
     for(let k=start;k<stop;k++){
       const t=(k-start)/rate,frame=(from+k/rate)/hop;
-      if(expressive&&k%16===0){
-        const m=preview?preview[Math.round(frame)-Math.round(n.t/hop)]:pitchAt(i,Math.round(frame));
+      if(curve&&k%16===0){
+        const m=curve[Math.round(frame)-first];
         if(m!=null&&Math.abs(m-n.midi)<=4)f+=.24*(hz(m)-f);
       }
       phase+=2*Math.PI*f/rate;
@@ -125,7 +132,7 @@ function audition(){
   let i=current(audio.currentTime);
   if(i<0)i=clamp(latest(audio.currentTime)+1,0,last);
   const rate=22050,samples=new Float32Array(Math.round(.9*rate));
-  electricNote(samples,rate,0,samples.length,i,false);
+  electricNote(samples,rate,0,samples.length,notes[i],null);
   const sound=previewNote=new Audio(URL.createObjectURL(playbackWave({samples,rate})));
   $("pluck").setAttribute("aria-pressed","true");
   sound.onended=()=>{if(sound===previewNote)stopAudition()};
