@@ -12,6 +12,14 @@ def played(slide, string=2):
 
 
 class EGIPTTests(unittest.TestCase):
+    def test_prebend_requires_one_pick_and_the_right_interval(self):
+        note = LeadNote(.1, 62, 2, .7, (64,) * 20 + (62,) * 40, 0, 0, 0, prebend=196)
+        for technique, notes, count in [("bend-down-wholetone", [note], 1), ("bend-down-halftone", [note], 0),
+                                        ("bend-down-wholetone", [note, played(0)], 0), ("pull-off", [note], 0)]:
+            stats = egipt.counts(technique, 2, notes)
+            self.assertEqual(stats["prebend_string"], count)
+            self.assertEqual(stats["prebend_predicted"], 1)
+
     def test_distance_direction_string_and_one_pick(self):
         for notes, expected in [([], (0, 0, 0, 0)), ([played(-2)], (1, 1, 1, 1)),
                                 ([played(2, 3)], (1, 1, 1, 0)), ([played(-1)], (1, 0, 0, 0)),

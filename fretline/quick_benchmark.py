@@ -117,7 +117,7 @@ def tension_note(kind, midi, steps, duration, gain, delay, rng):
     x = np.pad(.55 * np.tanh(gain * x), RATE // 10)
     mid = round(.1 + attack / RATE, 2)
     high = midi + (0 if kind == "bend" else 1 if kind == "vibrato" else steps)
-    string = int(np.flatnonzero((midi > OPEN) & (midi + steps <= OPEN + 22))[0]) + 1
+    string = int(np.flatnonzero((midi >= OPEN) & (midi + steps <= OPEN + 22))[0]) + 1
     # Offer a spurious second pick partway through every release.
     notes = [TimedNote(.1, high, string, mid), TimedNote(mid, midi, string, .1 + len(t) / RATE)]
     return x, notes, midi + shift[::HOP]

@@ -93,6 +93,19 @@ class ScoreTests(unittest.TestCase):
         self.press("Escape")
         self.assertEqual(p.evaluate("document.activeElement.id"), "sheetOpen")
 
+    def test_prebend_and_release_keep_the_fret_and_one_attack(self):
+        data = example()
+        data["notes"][0].update(curve=[59] * 23 + [57] * 22, bend=0, prebend=200)
+        self.load(data)
+        self.assertEqual(self.page.locator("#sheet .fret").count(), 14)
+        self.assertIn("D|7pb9r7", self.download("t", "prebend.txt").read_text())
+        xml = ElementTree.parse(self.download("x", "prebend.musicxml"))
+        technical = xml.find(".//technical[bend]")
+        self.assertEqual(technical.findtext("fret"), "7")
+        self.assertEqual([b.text for b in technical.findall("./bend/bend-alter")], ["-2", "-2"])
+        self.assertIsNotNone(technical.find("./bend/pre-bend"))
+        self.assertIsNotNone(technical.find("./bend/release"))
+
     def test_slide_destinations_do_not_add_picks(self):
         data = example()
         data["notes"][0].update(curve=[57] * 15 + [62] * 30, bend=0, slide=5)

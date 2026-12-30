@@ -20,7 +20,7 @@ from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, decode, transcribe
 from fretline.quick_benchmark import pluck as quick_pluck
-from fretline.quick_benchmark import pulse_train, render
+from fretline.quick_benchmark import pulse_train, render, tension_note
 from fretline.studio import package
 from test_bend_strings import STRETCH as BEND_STRETCH, moving_string
 from test_calibration import STRETCH, pluck, six_strings
@@ -845,6 +845,28 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(p.locator("#fileError").text_content())
         self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.fret,n.slide])"), [[.1, 62, 4, 12, -7]])
         self.assertAlmostEqual(p.evaluate("notes[0].curve.at(-9)"), 55, delta=.05)
+
+    def test_lead_worker_finds_the_fret_under_a_prebend_and_compares_release_time(self):
+        p = self.page
+        samples, picks, _ = tension_note("prebend", 62, 2, .14, 1, .32, np.random.default_rng(27))
+        p.evaluate(r"""picks=>{
+          $("transcriber").textContent+="\ndecode=()=>"+JSON.stringify(picks)+";";
+        }""", [dict(t=n.time, end=n.end, midi=n.midi, string=n.string, fret=n.fret) for n in picks])
+        p.keyboard.press("g")
+        p.locator("#localFile").set_input_files({"name": "drop.wav", "mimeType": "audio/wav",
+                                                 "buffer": wav_bytes(samples)})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        note, = p.evaluate("notes")
+        self.assertEqual((note["midi"], note["fret"], note["bend"]), (62, 3, 0))
+        self.assertAlmostEqual(note["prebend"], 200, delta=5)
+        p.keyboard.press("f")
+        hint = p.evaluate("""()=>{
+          const ref=notes[0],n={...ref,curve:Array(16).fill(64).concat(ref.curve)};
+          compareRecording(new Blob(),{notes:[n]});
+          return practiceHint(ref,n,comparePitch(ref,n));
+        }""")
+        self.assertIn("160 ms late", hint)
 
     def test_lead_worker_recovers_a_fast_bend_from_the_destination_pitch(self):
         p = self.page

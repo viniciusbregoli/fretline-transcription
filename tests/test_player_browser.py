@@ -161,6 +161,42 @@ class PlayerBrowserTests(unittest.TestCase):
             p.keyboard.press(key)
         self.assertEqual(p.evaluate("[notes[0].slide,soundingFret(0,.6)]"), [-7, 5])
 
+    def test_prebend_edit_starts_raised_in_the_synth_and_writes_the_same_midi(self):
+        p = self.page
+        note = LeadNote(.1, 64, 2, .91, (66,) * 35 + (64,) * 46, 0, 0, 0, prebend=200)
+        path = self.root / "prebend.html"
+        samples = .4 * np.sin(2 * np.pi * 330 * np.arange(RATE) / RATE)
+        path.write_text(render(samples, RATE, [note], "Pre-bend"))
+        p.goto(path.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        p.evaluate("selectNote(0)")
+        self.assertIn("Pre-bend", p.locator("#markers").text_content())
+        p.keyboard.press("e")
+        self.assertTrue(p.locator('#strings [data-string="1"]').is_disabled())
+        for key in ("Escape", "x", "h", "Enter"):
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("[notes[0].prebend,notes[0].curve[0],notes[0].curve.at(-1)]"), [100, 65, 64])
+        with self.download("t", "release.csv").open() as tab:
+            self.assertEqual(next(csv.DictReader(tab))["possible_prebend_cents"], "100")
+        self.assertEqual(self.download("m", "release.mid").read_bytes(),
+                         performance(dict(notes=p.evaluate("notes"), hop=.01)))
+        first, last = p.evaluate("""()=>{
+          const {samples,rate}=synthesize(true,0);
+          return [.03,.45].map(t=>{
+            const audio=samples.slice(t*rate,(t+.25)*rate);
+            let count=0;
+            for(let i=1;i<audio.length;i++)if(audio[i-1]<0&&audio[i]>=0)count++;
+            return count*4;
+          });
+        }""")
+        self.assertAlmostEqual(first, 349, delta=4)
+        self.assertAlmostEqual(last, 330, delta=4)
+        for key in ("x", "0", "Enter"):
+            p.keyboard.press(key)
+        self.assertNotIn("prebend", p.evaluate("notes[0]"))
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("notes[0].prebend"), 100)
+
     def test_pitch_interpolation_preserves_gaps_and_retimes_vibrato(self):
         self.open_motion()
         result = self.page.evaluate("""()=>{

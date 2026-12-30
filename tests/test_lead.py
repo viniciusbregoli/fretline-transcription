@@ -11,12 +11,42 @@ from fretline.lead import contours, expression, trace, track
 from fretline.player import recording_data
 from fretline.polyphony import TimedNote
 from fretline.quick_benchmark import pluck as quick_pluck
-from fretline.quick_benchmark import pulse_train, render
+from fretline.quick_benchmark import pulse_train, render, tension_note
 from fretline.spectrum import RATE
 from test_fretline import pluck
 
 
 class LeadTests(unittest.TestCase):
+    def test_prebend_releases_onto_the_fretted_note_without_another_pick(self):
+        for midi, steps, width in ((51, 1, .48), (62, 2, .14), (69, 3, .26)):
+            x, picks, truth = tension_note("prebend", midi, steps, width, 1, .32, np.random.default_rng(27))
+            pitch = melody(x, picks)
+            for proposed in (picks, picks[:1]):
+                note, = track(x, proposed, pitch)
+                self.assertEqual((note.midi, note.bend, note.slide), (midi, 0, 0))
+                self.assertGreater(note.fret, 0)
+                self.assertAlmostEqual(note.prebend, 100 * steps, delta=8)
+                self.assertAlmostEqual(note.curve[6], truth[6], delta=.06)
+                self.assertAlmostEqual(note.curve[-10], midi, delta=.06)
+                rendered, = recording_data(x, RATE, [note], "Release")["notes"]
+                self.assertEqual(rendered["prebend"], note.prebend)
+
+    def test_descending_frets_new_picks_and_returns_are_not_prebends(self):
+        for kind in ("slide", "pick", "bend", "vibrato"):
+            x, picks, _ = tension_note(kind, 62, 2, .14, 2, .32, np.random.default_rng(27))
+            notes = track(x, picks, melody(x, picks))
+            self.assertFalse(any(n.prebend for n in notes))
+            if kind == "pick":
+                self.assertEqual([n.midi for n in notes], [64, 62])
+
+    def test_prebend_needs_a_fretted_landing_and_audible_transition(self):
+        for midi, mute in ((40, False), (55, True)):
+            x, picks, _ = tension_note("prebend", midi, 1, .14, 1, .32, np.random.default_rng(27))
+            pitch = melody(x, picks)
+            if mute:
+                x[round(.45 * RATE):round(.53 * RATE)] = 0
+            self.assertFalse(any(n.prebend for n in track(x, picks, pitch)))
+
     def test_short_vibrato_needs_two_smooth_cycles_on_the_waveform(self):
         for kind in ["steady", "growing", "single", "trill", "tremolo", "beating"]:
             with self.subTest(kind=kind):

@@ -30,6 +30,12 @@ class MotionTests(unittest.TestCase):
 
 
 class PlayerTests(unittest.TestCase):
+    def test_repeated_attack_resets_the_wheel_then_raises_it_before_note_on(self):
+        notes = [dict(t=0, end=.2, string=3, midi=62, curve=[62] * 20),
+                 dict(t=.2, end=.4, string=3, midi=62, curve=[None, None] + [64] * 8 + [62] * 10, prebend=199)]
+        midi = performance(dict(notes=notes, hop=.01))
+        self.assertIn(bytes([0x82, 62, 0, 0, 0xe2, 0, 64, 0, 0xe2, 0, 96, 0, 0x92, 62, 92]), midi)
+
     def test_long_slide_widens_only_its_own_pitch_wheel(self):
         notes = [dict(t=0, end=.2, string=2, midi=67, slide=-7, curve=[67] * 10 + [60] * 10),
                  dict(t=0, end=.2, string=3, midi=62, curve=[64] * 20)]
