@@ -10,11 +10,43 @@ from fretline.curves import melody
 from fretline.lead import contours, expression, trace, track
 from fretline.player import recording_data
 from fretline.polyphony import TimedNote
+from fretline.quick_benchmark import pluck as quick_pluck
 from fretline.spectrum import RATE
 from test_fretline import pluck
 
 
 class LeadTests(unittest.TestCase):
+    def test_short_bend_keeps_the_original_fret_and_one_continuous_pitch(self):
+        samples = quick_pluck("bend", 62, 3, .16, False, np.random.default_rng(117))
+        first = TimedNote(.1, 62, 3, .18)
+        top = TimedNote(.18, 65, 3, .26)
+        for events in ([], [top], [first, top], [TimedNote(.1, 63, 3, .26)]):
+            with self.subTest(events=events):
+                notes = track(samples, events, melody(samples, events))
+                self.assertEqual(len(notes), 1)
+                note = notes[0]
+                self.assertEqual(note.midi, 62)
+                self.assertAlmostEqual(note.time, .1, delta=.02)
+                self.assertAlmostEqual(note.bend, 300, delta=8)
+                self.assertGreaterEqual(note.fret, 0)
+                self.assertGreater(max(note.curve) - min(note.curve), 2.9)
+
+    def test_short_bend_requires_a_continuous_waveform(self):
+        events = [TimedNote(.1, 62, 3, .26)]
+        smooth = quick_pluck("bend", 62, 3, .16, False, np.random.default_rng(117))
+        pitch = melody(smooth, events)
+        for kind in ("slide", "pick", "jump"):
+            with self.subTest(kind=kind):
+                samples = quick_pluck(kind, 62, 3, .16, False, np.random.default_rng(117))
+                self.assertFalse(any(n.bend for n in track(samples, events, pitch)))
+
+    def test_an_interpolated_gap_after_a_fret_change_is_not_a_bend(self):
+        pitch = np.array([78.19, 78.79, 79.05] + [79.08] * 16)
+        t = np.arange(len(pitch) * 160) / RATE
+        samples = np.sin(2 * np.pi * 440 * 2 ** ((79.08 - 69) / 12) * t)
+        notes = track(samples, [TimedNote(0, 79, 1, .19)], pitch)
+        self.assertEqual([n.bend for n in notes], [0])
+
     def test_a_higher_detection_inside_a_bend_keeps_the_earlier_pick(self):
         t = np.arange(RATE) / RATE
         for size in (1, 2, 3):

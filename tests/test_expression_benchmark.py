@@ -4,10 +4,20 @@ from unittest.mock import patch
 import numpy as np
 
 from fretline.expression_benchmark import EXERCISES, boundaries, markers, pluck, score, shifted_boundaries
+from fretline.quick_benchmark import evaluate
 from fretline.spectrum import RATE
 
 
 class ExpressionBenchmarkTests(unittest.TestCase):
+    def test_quick_benchmark_counts_controls_and_offsets_separately(self):
+        totals = evaluate(446, pitches=(62,), offset=1)
+        for kind in ["bend", "release"]:
+            self.assertEqual(totals[kind]["clips"], 30)
+            self.assertGreater(totals[kind]["within_20"], 15)
+            self.assertLessEqual(totals[kind]["matches"], totals[kind]["markers"])
+        for kind in ["slide", "jump", "pick", "vibrato"]:
+            self.assertEqual(totals[kind], dict(clips=30, markers=0))
+
     def test_only_smooth_bends_suppress_the_higher_proposal(self):
         totals = boundaries(pitches=(50,))
         self.assertEqual(totals["bend"], dict(candidates=18, merged=18, complete=18))
