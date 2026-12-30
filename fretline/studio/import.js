@@ -1,0 +1,163 @@
+const importer=$("import"),picker=$("localFile");
+let worker=null,importId=0,pendingFile=null,returnFocus=null;
+
+// Match Python exactly on PCM WAV files. Let the browser handle other codecs.
+function pcmWav(buffer){
+  if(buffer.byteLength<44)return null;
+  const view=new DataView(buffer);
+  if(view.getUint32(0)!==0x52494646||view.getUint32(8)!==0x57415645)return null;
+  let channels,rate;
+  for(let pos=12;pos+8<=buffer.byteLength;){
+    const id=view.getUint32(pos),length=view.getUint32(pos+4,true);
+    pos+=8;
+    if(pos+length>buffer.byteLength)return null;
+    if(id===0x666d7420){
+      if(length<16||view.getUint16(pos,true)!==1||view.getUint16(pos+14,true)!==16)return null;
+      channels=view.getUint16(pos+2,true);
+      rate=view.getUint32(pos+4,true);
+      if(!channels||rate<16000||rate>384000)return null;
+    }else if(id===0x64617461&&channels){
+      const samples=new Float32Array(Math.floor(length/(2*channels)));
+      for(let i=0;i<samples.length;i++){
+        let sum=0;
+        for(let c=0;c<channels;c++)sum+=view.getInt16(pos+2*(i*channels+c),true);
+        samples[i]=sum/(32768*channels);
+      }
+      return {samples,rate};
+    }
+    pos+=length+(length%2);
+  }
+  return null;
+}
+
+async function decodeFile(file){
+  const buffer=await file.arrayBuffer();
+  const wav=pcmWav(buffer);
+  if(wav)return wav;
+  const context=new OfflineAudioContext(1,1,16000);
+  let decoded;
+  try{decoded=await context.decodeAudioData(buffer)}
+  catch{throw new Error("Cannot decode this file. Try a WAV or MP3 recording.")}
+  const samples=new Float32Array(decoded.length);
+  for(let c=0;c<decoded.numberOfChannels;c++){
+    const channel=decoded.getChannelData(c);
+    for(let i=0;i<samples.length;i++)samples[i]+=channel[i]/decoded.numberOfChannels;
+  }
+  return {samples,rate:decoded.sampleRate};
+}
+
+function audioData(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onerror=()=>reject(new Error("Could not read the audio file."));
+    reader.onload=()=>resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+}
+
+function cancelImport(){
+  importId++;
+  worker?.terminate();
+  worker=null;
+  pendingFile=null;
+  picker.value="";
+}
+function importView(stage){
+  const running=stage==="running",confirm=stage==="confirm";
+  $("fileHint").hidden=running||confirm;
+  $("unsaved").hidden=$("saveFirst").hidden=$("replace").hidden=!confirm;
+  $("progress").hidden=!running;
+  $("pick").hidden=running||confirm;
+  $("fileStage").textContent="";
+  $("fileError").textContent="";
+  $("progress").value=0;
+  $(running?"cancelFile":confirm?"saveFirst":"pick").focus();
+}
+function openRecording(file){
+  if(importer.open||dialog.open)return;
+  returnFocus=dialog.contains(document.activeElement)?focusBeforeDialog:document.activeElement;
+  audio.pause();
+  $("fileName").textContent="";
+  importer.showModal();
+  importView("choose");
+  if(file)requestImport(file);
+}
+function requestImport(file){
+  if(!file||worker)return;
+  pendingFile=file;
+  $("fileName").textContent=file.name;
+  if(hasEdits())importView("confirm");
+  else startImport();
+}
+async function startImport(){
+  const file=pendingFile,id=++importId;
+  if(!file)return;
+  importView("running");
+  $("fileStage").textContent="Reading recording";
+  function fail(message){
+    if(id!==importId)return;
+    cancelImport();
+    importView("choose");
+    $("fileError").textContent=message;
+  }
+  try{
+    const {samples,rate}=await decodeFile(file);
+    if(id!==importId)return;
+    const source=new Blob([$("transcriber").textContent],{type:"text/javascript"});
+    const url=URL.createObjectURL(source);
+    try{worker=new Worker(url)}
+    finally{URL.revokeObjectURL(url)}
+    worker.onerror=()=>fail("This browser blocked local transcription. Open the saved HTML in a browser that allows workers.");
+    worker.onmessage=async({data})=>{
+      if(id!==importId)return;
+      if(data.error){fail(data.error);return}
+      if(!data.result){
+        $("fileStage").textContent=data.label+" · "+Math.round(100*data.value)+"%";
+        $("progress").value=data.value;
+        return;
+      }
+      try{
+        const result=data.result;
+        result.title=file.name.replace(/\.[^.]+$/,"")||"Guitar take";
+        result.source="Local recording";
+        result.midi=expressiveMidi(result);
+        result.audio=await audioData(file);
+        if(id!==importId)return;
+        loadRecording(result);
+        closeImport();
+        $("status").textContent=notes.length+" notes detected. Press Space to listen.";
+      }catch(error){fail(error.message)}
+    };
+    const model=JSON.parse($("weights").textContent);
+    worker.postMessage({samples,rate,model},[samples.buffer]);
+  }catch(error){fail(error.message)}
+}
+
+function closeImport(){
+  cancelImport();
+  importer.close();
+  const target=returnFocus?.isConnected&&!returnFocus.closest("[hidden]")?returnFocus:$("open");
+  target.focus({preventScroll:true});
+}
+importer.oncancel=event=>{event.preventDefault();closeImport()};
+$("pick").onclick=()=>picker.click();
+picker.onchange=()=>requestImport(picker.files[0]);
+$("saveFirst").onclick=saveCopy;
+$("replace").onclick=startImport;
+$("cancelFile").onclick=closeImport;
+window.addEventListener("dragover",event=>{
+  if(!event.dataTransfer.types.includes("Files"))return;
+  event.preventDefault();
+  document.body.classList.add("dragging");
+});
+window.addEventListener("dragleave",event=>{
+  if(!event.relatedTarget)document.body.classList.remove("dragging");
+});
+window.addEventListener("drop",event=>{
+  event.preventDefault();
+  document.body.classList.remove("dragging");
+  const file=event.dataTransfer.files[0];
+  if(!file||!$("progress").hidden)return;
+  if(importer.open)requestImport(file);
+  else openRecording(file);
+});

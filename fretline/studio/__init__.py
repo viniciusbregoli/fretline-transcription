@@ -1,0 +1,44 @@
+"""Embed local transcription in a practice player without a server."""
+
+import base64
+import json
+from pathlib import Path
+
+from ..fingering import OPEN
+from ..network import PARTIALS, POSITION
+from ..polyphony import THRESHOLD
+from ..spectrum import FREQUENCIES
+
+ROOT = Path(__file__).parent
+
+
+def encode(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def package(layers):
+    if any(len(bias) % 8 for _, bias in layers):
+        raise ValueError("The browser model needs groups of eight output channels")
+    model = dict(harmonics=PARTIALS.ravel().tolist(), frequencies=FREQUENCIES.tolist(),
+                 position=POSITION.tolist(), openStrings=OPEN.tolist(), threshold=THRESHOLD,
+                 layers=[dict(size=w.shape[0], channels=w.shape[2], width=w.shape[3],
+                              bias=b.tolist(), weights=encode(w.astype("<f4").tobytes()))
+                         for w, b in layers])
+    try:
+        from wasmtime import wat2wasm
+    except ImportError:
+        return model
+    model["simd"] = encode(wat2wasm((ROOT / "convolution.wat").read_text()))
+    return model
+
+
+def embed(template, model):
+    worker = weights = controls = ""
+    if model is not None:
+        worker = "\n".join((ROOT / name).read_text() for name in
+                           ("inference.js", "decode.js", "tracking.js", "engine.js"))
+        weights = json.dumps(package(model), separators=(",", ":"), allow_nan=False)
+        controls = (ROOT / "import.js").read_text()
+    return (template.replace("__TRANSCRIBER__", worker)
+            .replace("__WEIGHTS__", weights)
+            .replace("__IMPORT_AUDIO__", controls))

@@ -72,7 +72,7 @@ def compare(notes, reference):
     return pairs
 
 
-def render(samples, rate, notes, title, reference=None, source=None):
+def recording_data(samples, rate, notes, title, reference=None, source=None):
     if not notes:
         raise ValueError("No guitar notes detected")
     data = analyze(samples, rate, notes)
@@ -80,10 +80,31 @@ def render(samples, rate, notes, title, reference=None, source=None):
                 midi=base64.b64encode(performance(data)).decode("ascii"))
     if reference is not None:
         data.update(reference=compare(notes, reference), source=source)
+    return data
+
+
+def document(data, model=None):
+    from .studio import embed
+
     template = Path(__file__).with_name("player.html").read_text()
+    template = embed(template, model)
+    template = template.replace("__PLAYBACK__", Path(__file__).with_name("playback.js").read_text())
     template = template.replace("__FINGERING_EDITOR__", Path(__file__).with_name("editor.js").read_text())
     template = template.replace("__MIDI_WRITER__", Path(__file__).with_name("midi.js").read_text())
     return template.replace("__RECORDING__", json.dumps(data, allow_nan=False).replace("<", "\\u003c"))
+
+
+def render(samples, rate, notes, title, reference=None, source=None):
+    return document(recording_data(samples, rate, notes, title, reference, source))
+
+
+def guitarset(root, name, part):
+    stem = name + "_" + part
+    with ZipFile(root / "audio_mono-mic.zip") as audio:
+        samples, rate = read_audio(io.BytesIO(audio.read(stem + "_mic.wav")))
+    with ZipFile(root / "annotation.zip") as labels:
+        reference = annotations(json.loads(labels.read(stem + ".jams")))
+    return samples, rate, reference
 
 
 def main():
@@ -93,31 +114,45 @@ def main():
     input_file.add_argument("--guitarset", help="Track stem such as 04_BN3-119-G")
     parser.add_argument("--data", type=Path, default=Path("data"))
     models = parser.add_mutually_exclusive_group()
-    models.add_argument("--model", type=Path, default=Path("runs/phrase.npz"))
+    models.add_argument("--model", type=Path, help="Phrase model (default runs/phrase.npz)")
     models.add_argument("--neural-model", type=Path, help="Include simultaneous notes and per-string pitch")
+    parser.add_argument("--studio", action="store_true", help="Embed the neural model and local file importer")
     parser.add_argument("--comp", action="store_true", help="Use the GuitarSet rhythm recording")
     parser.add_argument("--output", type=Path, default=Path("runs/player.html"))
     parser.add_argument("--title")
     args = parser.parse_args()
-    source = reference = None
+    if args.studio and args.model:
+        parser.error("--studio requires a neural model")
+    if args.studio and not args.neural_model:
+        args.neural_model = Path("runs/neural.npz")
     if args.comp and not (args.guitarset and args.neural_model):
-        parser.error("--comp requires --guitarset and --neural-model")
-    if args.guitarset:
-        stem = args.guitarset + ("_comp" if args.comp else "_solo")
-        with ZipFile(args.data / "audio_mono-mic.zip") as audio:
-            samples, rate = read_audio(io.BytesIO(audio.read(stem + "_mic.wav")))
-        with ZipFile(args.data / "annotation.zip") as labels:
-            reference = annotations(json.loads(labels.read(stem + ".jams")))
-        source = "GuitarSet v1.1.0 · " + args.guitarset + (" · rhythm" if args.comp else "")
-    else:
-        samples, rate = read_audio(str(args.wav))
+        parser.error("--comp requires --guitarset and a neural model")
     if args.neural_model:
         from . import network, polyphony
 
-        notes = polyphony.transcribe(samples, rate, network.load_model(args.neural_model))
+        model = network.load_model(args.neural_model)
+        transcribe = polyphony.transcribe
     else:
-        notes = decode(samples, rate, load_model(args.model))
-    html = render(samples, rate, notes, args.title or args.guitarset or args.wav.stem, reference, source)
+        model = load_model(args.model or Path("runs/phrase.npz"))
+        transcribe = decode
+    title = args.title or args.guitarset or args.wav.stem
+    if args.guitarset:
+        def take(part):
+            samples, rate, reference = guitarset(args.data, args.guitarset, part)
+            notes = transcribe(samples, rate, model)
+            label = "Rhythm" if part == "comp" else "Solo"
+            source = f"GuitarSet v1.1.0 · {args.guitarset} · {label}"
+            data = recording_data(samples, rate, notes, title, reference, source)
+            data["part"] = label
+            return data
+
+        data = take("comp" if args.comp else "solo")
+        if args.studio:
+            data["partner"] = take("solo" if args.comp else "comp")
+    else:
+        samples, rate = read_audio(str(args.wav))
+        data = recording_data(samples, rate, transcribe(samples, rate, model), title)
+    html = document(data, model if args.studio else None)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("x") as output:
         output.write(html)

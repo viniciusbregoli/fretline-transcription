@@ -1,7 +1,8 @@
 const openStrings=[64,59,55,50,45,40];
 const positionsOnNeck=[];
-const initialStrings=notes.map(n=>n.string);
-const undoStack=[],redoStack=[];
+let initialStrings=notes.map(n=>n.string);
+let undoStack=[],redoStack=[];
+const takeHistory=new WeakMap();
 let editing=false, shown=-1;
 
 function alternatives(midi){
@@ -33,6 +34,12 @@ function updateEdits(){
   if(song.reference){
     $("jump").disabled=notes.every((n,i)=>song.reference[i]?.string===n.string);
   }
+}
+
+function hasEdits(){
+  const companion=song.partner?.notes,other=takeHistory.get(companion);
+  return notes.some((n,i)=>n.string!==initialStrings[i])||
+    Boolean(other&&companion.some((n,i)=>n.string!==other.initialStrings[i]));
 }
 
 function setEditing(open){

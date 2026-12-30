@@ -8,6 +8,7 @@
 :root{color-scheme:dark;--bg:#111413;--ink:#f5f4e9;--low:#a0aaa4;--line:#353c38;--mint:#9ef3c4;--gold:#ffc478;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.015em}
+[hidden]{display:none!important}
 main{background:var(--bg);padding:clamp(14px,2.5vw,32px);max-width:1340px;margin:auto}
 html{background-color:#111413}
 button,input{font:inherit;color:inherit}
@@ -22,7 +23,19 @@ header,.row{justify-content:space-between;flex-wrap:wrap}
 .small, .clock,kbd,.readout{font:12px var(--mono);font-variant-numeric:tabular-nums}
 .small{color:var(--low);letter-spacing:.09em;font-size:10px;text-transform:uppercase}
 kbd{border:1px solid #454d49;padding:2px 5px;border-radius:4px;color:#bac2bc;font-size:11px}
-#shortcuts,#download{padding:5px 9px;min-height:30px;background:transparent;color:var(--low);font-size:12px}
+#shortcuts,#download,#open{padding:5px 9px;min-height:30px;background:transparent;color:var(--low);font-size:12px}
+#open{color:var(--mint);border-color:#4e735e}
+#parts{margin:7px 0 10px;gap:7px}
+#parts button{font-size:12px;min-height:29px;padding:5px 10px}
+#parts .group{gap:6px;flex-wrap:wrap}
+#import button{width:auto;background:#242c27}
+#import h2{margin-bottom:8px}
+#import p{color:var(--low);overflow-wrap:anywhere}
+#import #pick,#import #replace{background:var(--mint);color:#0e231a;font-weight:600}
+#import #fileError,#import #unsaved{color:var(--gold)}
+#import progress{width:100%;accent-color:var(--mint);display:block}
+#import .group{justify-content:flex-end;flex-wrap:wrap}
+body.dragging main{outline:2px dashed var(--mint);outline-offset:-6px}
 h1{font-weight:500;font-size:clamp(24px,4vw,44px);letter-spacing:-.055em;line-height:1.1;margin:7px 0;overflow-wrap:anywhere}
 .track{margin:18px 0 12px;align-items:flex-end}
 .track>div{max-width:100%}
@@ -62,6 +75,7 @@ button:disabled{opacity:.38;cursor:default}
 #neck.editing{cursor:pointer}
 #changes{color:var(--mint);font-size:12px}
 footer{border-top:1px solid var(--line);padding-top:14px;color:var(--low);font-size:12px}
+footer button{color:var(--low);font-size:12px;background:transparent;min-height:28px;padding:4px 8px}
 #compare[hidden]{display:none}
 #compare{border-top:1px solid var(--line);padding:10px 0 14px;color:var(--low);font-size:12px}
 #jump{padding:5px 8px;min-height:26px;font-size:12px}
@@ -87,6 +101,9 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
  .clock{font-size:11px}.wide{display:none}#transport{gap:9px}
  #transport button{padding:7px 9px;min-height:36px}#transport .group:last-child{flex:1}
  #transport .group:last-child button{flex:1}#neckbar{margin-top:15px}
+ #open kbd,#shortcuts kbd,#download svg,#parts .small{display:none}
+ header .group{gap:4px}header{gap:6px}
+ #parts{justify-content:space-between}#parts button{padding:5px 8px}
 }
 </style>
 </head>
@@ -95,6 +112,7 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 <header>
 <div class="brand"><svg viewBox="0 0 34 24" aria-hidden="true"><path d="M1 11h5l4-8 4 18 5-15 4 11 4-6h6" stroke-width="2.4"/></svg>Fretline</div>
 <div class="group">
+<button id="open" title="Open audio from this device (O)" hidden>Open audio <kbd>O</kbd></button>
 <button id="download" title="Export MIDI with pitch bends (M)">MIDI <svg viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/></svg></button>
 <button id="shortcuts">Commands <kbd>⌘ K</kbd></button></div>
 </header>
@@ -104,6 +122,19 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 <button id="original" aria-pressed="true">Recording</button>
 <button id="tab" aria-pressed="false">Tab</button>
 <button id="curve" aria-pressed="false">Tab + pitch</button>
+</div>
+</div>
+<div class="row" id="parts" hidden>
+<div class="group">
+<span class="small">Reading</span>
+<div class="segment" role="group" aria-label="Tab part">
+<button id="soloPart" title="Show solo tab (R)">Solo</button>
+<button id="rhythmPart" title="Show rhythm tab (R)">Rhythm</button>
+</div>
+</div>
+<div class="group" role="group" aria-label="Other guitar">
+<button id="both" title="Play both parts (V)">Both parts</button>
+<button id="backing" title="Hear the other guitar only (4)">Backing only</button>
 </div>
 </div>
 <canvas id="wave" tabindex="0" role="slider" aria-label="Seek in recording" aria-valuemin="0"></canvas>
@@ -148,13 +179,35 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 </div>
 <div id="markers"></div>
 <div role="status" id="status"></div>
-<footer class="row"><span>Estimated notes · Standard tuning</span><span><kbd>Space</kbd> Play &nbsp; <kbd>J</kbd> <kbd>K</kbd> Notes &nbsp; <kbd>?</kbd> Keys</span></footer>
+<footer class="row">
+<span>Estimated notes · Standard tuning</span>
+<div class="group"><button id="saveTab">Tab CSV <kbd>T</kbd></button><button id="savePitch" hidden>Pitch CSV <kbd>C</kbd></button></div>
+<span><kbd>Space</kbd> Play &nbsp; <kbd>J</kbd> <kbd>K</kbd> Notes &nbsp; <kbd>?</kbd> Keys</span>
+</footer>
 <dialog id="commands" aria-label="Commands">
 <div class="row"><h2>Commands</h2><button id="close">Esc</button></div>
 <input type="search" id="search" aria-label="Find a command" placeholder="Find a command" autofocus>
 <div id="actions"></div>
 </dialog>
+<dialog id="import" aria-labelledby="importTitle">
+<h2 id="importTitle">Open a guitar recording</h2>
+<p id="fileHint">Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.</p>
+<input type="file" id="localFile" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm" hidden>
+<p id="fileName"></p>
+<p id="unsaved" hidden>This take has edits. Save a copy to keep them before replacing it.</p>
+<progress id="progress" max="1" value="0" hidden aria-label="Transcription progress"></progress>
+<p role="status" id="fileStage"></p>
+<p role="alert" id="fileError"></p>
+<div class="group">
+<button id="saveFirst" hidden>Save copy</button>
+<button id="pick">Choose audio</button>
+<button id="replace" hidden>Replace take</button>
+<button id="cancelFile">Cancel <kbd>Esc</kbd></button>
+</div>
+</dialog>
 </main>
+<script type="application/json" id="weights">__WEIGHTS__</script>
+<script type="text/plain" id="transcriber">__TRANSCRIBER__</script>
 <script id="recording">
 const song=__RECORDING__;
 </script>
@@ -163,7 +216,7 @@ const song=__RECORDING__;
 // Capture the original controls before adding markers or binding this recording.
 const shell=document.documentElement.cloneNode(true);
 shell.querySelector("#recording").textContent="";
-const {notes,pitch,hop,duration}=song;
+let {notes,pitch,hop,duration}=song;
 const $=id=>document.getElementById(id);
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
 function clock(t){
@@ -175,12 +228,11 @@ const nameOf=m=>names[m%12]+(Math.floor(m/12)-1);
 const hz=m=>440*2**((m-69)/12);
 const mint="#9ef3c4", gold="#ffc478", dim="#89948e", grid="#303833";
 const tuning=["e","B","G","D","A","E"];
-const last=notes.length-1;
-const independent=notes[0].end!=null;
+let last=notes.length-1;
+let independent=notes[0].end!=null;
 const end=i=>notes[i].end??notes[i+1]?.t??duration;
 const pitchAt=(i,k)=>independent?notes[i]?.curve[k-Math.round(notes[i]?.t/hop)]:pitch[k];
 const ringingUntil=[],tabHits=[];
-for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
 let selected=-1;
 function latest(t){
   let lo=0,hi=notes.length;
@@ -205,58 +257,14 @@ function current(t){
   if(selected>=0&&Math.abs(t-notes[selected].t)<.002)return selected;
   return sounding(t).at(-1)??-1;
 }
-document.title=song.title+" | Fretline";
-$("title").textContent=song.title;
-$("detail").textContent=notes.length+" notes · "+(song.source||"6 strings");
-$("duration").textContent=clock(duration);
 const audio=new Audio(song.audio);
-let mode="original", speed=1, a=0, b=duration, looping=false, animation, origin=0, scale=1;
-const sources={original:song.audio};
+let mode="original",mix="single",speed=1,a=0,b=duration,looping=false,animation,origin=0,scale=1;
+const sources=new Map();
 __MIDI_WRITER__
 __FINGERING_EDITOR__
 
-// Synthesize both takes from the same pluck envelope so only intonation changes.
-function synthesize(expressive){
-  const rate=22050, count=Math.ceil(duration*rate);
-  const buffer=new ArrayBuffer(44+2*count), view=new DataView(buffer);
-  function text(at,s){for(let i=0;i<s.length;i++)view.setUint8(at+i,s.charCodeAt(i))}
-  function u32(at,n){view.setUint32(at,n,true)}
-  function u16(at,n){view.setUint16(at,n,true)}
-  text(0,"RIFF");u32(4,36+2*count);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,1);
-  u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);text(36,"data");u32(40,2*count);
-  const mix=new Float32Array(count);
-  notes.forEach((n,i)=>{
-    const start=Math.round(n.t*rate), stop=Math.min(count,Math.round(end(i)*rate));
-    let phase=0, f=hz(n.midi);
-    for(let k=start;k<stop;k++){
-      const t=(k-start)/rate, frame=k/rate/hop;
-      if(expressive && k%16===0){
-        const m=pitchAt(i,Math.round(frame));
-        // Do not turn an octave error into a pitch dive in the replay.
-        if(m!=null && Math.abs(m-n.midi)<=4)f+=0.24*(hz(m)-f);
-      }
-      phase+=2*Math.PI*f/rate;
-      const envelope=Math.min(1,t*280,(stop-k)/rate*75)*Math.exp(-2.9*t);
-      const overtone=(0.44*Math.sin(2*phase)+0.27*Math.sin(3*phase)+0.1*Math.sin(5*phase))*Math.exp(-7*t);
-      mix[k]+=envelope*(Math.sin(phase)+overtone);
-    }
-  });
-  let peak=2;
-  for(const sample of mix)peak=Math.max(peak,Math.abs(sample));
-  for(let k=0;k<count;k++)view.setInt16(44+2*k,mix[k]*28000/peak,true);
-  return URL.createObjectURL(new Blob([buffer],{type:"audio/wav"}));
-}
-function selectMode(id){
-  if(mode===id)return;
-  const t=audio.currentTime, playing=!audio.paused;
-  audio.pause();
-  sources[id]??=synthesize(id==="curve");
-  audio.src=sources[id];audio.playbackRate=speed;audio.currentTime=t;
-  $(mode).setAttribute("aria-pressed","false");
-  mode=id;$(id).setAttribute("aria-pressed","true");
-  if(playing)play();
-  draw();
-}
+__PLAYBACK__
+
 function canvas(id){
   const el=$(id),w=el.clientWidth,h=el.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
   if(el.width!==Math.round(w*dpr)||el.height!==Math.round(h*dpr)){
@@ -275,7 +283,7 @@ function canvas(id){
   function dot(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill()}
   return {ctx,w,h,line,label,dot};
 }
-const loudest=Math.max(...song.peaks)||1;
+let loudest,bottom,topPitch;
 function waveform(t){
   const {ctx,w,h,line,label}=canvas("wave"), x=t*w/duration;
   if(looping){ctx.fillStyle="#9ef3c413";ctx.fillRect(a*w/duration,0,(b-a)*w/duration,h)}
@@ -292,8 +300,6 @@ function waveform(t){
   line(x,0,x,h,"#fff",2);
 }
 let centsView=false;
-const bottom=notes.reduce((min,n)=>Math.min(min,n.midi),86)-2;
-const topPitch=notes.reduce((max,n)=>Math.max(max,n.midi),40)+4;
 function changeView(){
   centsView=!centsView;
   $("view").textContent=centsView?"Motion / ¢":"Pitch / Hz";
@@ -425,12 +431,14 @@ function tag(n){
 }
 function draw(){
   const t=audio.currentTime,i=current(t),n=notes[i],m=pitchAt(i,Math.round(t/hop));
+  const upcoming=audio.paused&&!editing&&t<notes[0].t;
   $("time").textContent=clock(t);
-  $("current").textContent=n?nameOf(n.midi):"";
+  $("current").textContent=n?nameOf(n.midi):upcoming?"Next "+nameOf(notes[0].midi):"";
   $("frequency").textContent=m==null?"":hz(m).toFixed(1)+" Hz";
   const delta=n&&m!=null?Math.round((m-n.midi)*100):null;
   $("delta").textContent=delta==null?"":(delta>=0?"+":"")+delta+"¢";
   $("position").textContent=n?" / String "+n.string+" · Fret "+n.fret:"";
+  if(upcoming)$("position").textContent=" / First note · String "+notes[0].string+" · Fret "+notes[0].fret;
   $("technique").textContent=n?tag(n):"";
   if(editing)showPositions(i);
   if(song.reference){
@@ -444,7 +452,7 @@ function draw(){
     $(key).setAttribute("aria-valuemax",duration);
     $(key).setAttribute("aria-valuenow",t.toFixed(2));
   }
-  waveform(t);roll(t,i);neck(i,t);
+  waveform(t);roll(t,i);neck(upcoming?0:i,upcoming?notes[0].t:t);
 }
 function tick(){
   if(audio.paused)return;
@@ -508,7 +516,26 @@ function download(file,url){
 function tabCSV(){
   const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",...(independent?[n.end]:[])].join(","));
   const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"");
-  download("csv","data:text/csv;charset=utf-8,"+encodeURIComponent([header,...rows].join("\n")));
+  saveRows("csv",[header,...rows]);
+}
+function saveRows(name,rows){
+  const url=URL.createObjectURL(new Blob([rows.join("\n")],{type:"text/csv;charset=utf-8"}));
+  download(name,url);
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function pitchCSV(){
+  const rows=["time_s,hz,onset_s,end_s,midi,string,fret,cents_from_midi"];
+  let next=0,active=[];
+  for(let k=0;k<Math.ceil(duration/hop);k++){
+    while(next<notes.length&&Math.round(notes[next].t/hop)<=k)active.push(notes[next++]);
+    active=active.filter(n=>Math.round(n.end/hop)>k).sort((a,b)=>a.string-b.string);
+    for(const n of active){
+      const m=n.curve[k-Math.round(n.t/hop)];
+      rows.push([(k*hop).toFixed(3),m==null?"":hz(m).toFixed(3),n.t.toFixed(3),n.end.toFixed(3),
+                 n.midi,n.string,n.fret,m==null?"":((m-n.midi)*100).toFixed(2)].join(","));
+    }
+  }
+  saveRows("pitch.csv",rows);
 }
 const commands=[
   ["E","Edit string",()=>setEditing(!editing),"edit"],
@@ -516,7 +543,7 @@ const commands=[
   ["Cmd+Shift+Z","Redo position change",()=>moveHistory(true),"redo"],
   ["Cmd+S","Save a playable copy",saveCopy,"save"],
   ["M","Export expressive MIDI",()=>download("mid","data:audio/midi;base64,"+song.midi),"download"],
-  ["T","Export tab CSV",tabCSV],
+  ["T","Export tab CSV",tabCSV,"saveTab"],
   ["Space","Play or pause",()=>audio.paused?play():audio.pause(),"play"],
   ["J","Previous note",()=>step(-1),"prev"],["K","Next note",()=>step(1),"next"],
   ["P","Switch pitch and cents",changeView,"view"],
@@ -533,32 +560,101 @@ const commands=[
     audio.pause();a=0;b=duration;setLoop(false);
   }]
 ];
-if(song.reference){
-  $("compare").hidden=false;
-  commands.push(["D","Next difference",()=>{
-    const different=notes.map((n,i)=>song.reference[i]?.string!==n.string?i:-1).filter(i=>i>=0);
-    if(!different.length)return;
-    const index=current(audio.currentTime);
-    const next=different.find(i=>i>(index>=0?index:latest(audio.currentTime)))??different[0];
-    setLoop(false);selectNote(next);
-  },"jump"]);
+const baseCommands=commands.length;
+const canImport=$("weights").textContent.length>0;
+function configureRecording(){
+  document.title=song.title+" | Fretline";
+  $("title").textContent=song.title;
+  $("detail").textContent=notes.length+" notes · "+(song.source||"6 strings");
+  $("duration").textContent=clock(duration);
+  $("status").textContent="";
+  loudest=Math.max(...song.peaks)||1;
+  bottom=notes.reduce((min,n)=>Math.min(min,n.midi),86)-2;
+  topPitch=notes.reduce((max,n)=>Math.max(max,n.midi),40)+4;
+  ringingUntil.length=0;
+  for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
+
+  commands.length=baseCommands;
+  $("savePitch").hidden=!independent;
+  if(independent)commands.push(["C","Export pitch curves by string",pitchCSV,"savePitch"]);
+  $("open").hidden=!canImport;
+  if(canImport)commands.push(["O","Open a local guitar recording",()=>openRecording(),"open"]);
+  $("parts").hidden=!song.partner;
+  if(song.partner){
+    $("soloPart").setAttribute("aria-pressed",song.part==="Solo");
+    $("rhythmPart").setAttribute("aria-pressed",song.part==="Rhythm");
+    $("soloPart").onclick=()=>{if(song.part!=="Solo")switchPart()};
+    $("rhythmPart").onclick=()=>{if(song.part!=="Rhythm")switchPart()};
+    commands.push(["R","Read the "+song.partner.part.toLowerCase()+" tab",switchPart],
+      ["V","Play both guitar parts",()=>selectMix("both"),"both"],
+      ["4","Play the other guitar alone",()=>selectMix("other"),"backing"]);
+  }
+  $("compare").hidden=!song.reference;
+  if(song.reference){
+    commands.push(["D","Next difference",()=>{
+      const different=notes.map((n,i)=>song.reference[i]?.string!==n.string?i:-1).filter(i=>i>=0);
+      if(!different.length)return;
+      const index=current(audio.currentTime);
+      const next=different.find(i=>i>(index>=0?index:latest(audio.currentTime)))??different[0];
+      setLoop(false);selectNote(next);
+    },"jump"]);
+  }
+  for(const [key,label,action,id] of commands)if(id)$(id).onclick=action;
+  $("markers").replaceChildren();
+  notes.forEach((n,i)=>{
+    if(!tag(n))return;
+    const button=document.createElement("button");
+    button.textContent=clock(n.t)+"  "+tag(n);
+    button.title="Loop this candidate and show cents";
+    button.onclick=()=>{
+      a=Math.max(0,n.t-.18);b=Math.min(duration,end(i)+.12);
+      if(!centsView)changeView();
+      setLoop(true);seek(a);play();
+    };
+    $("markers").append(button);
+    commands.push(["",button.textContent,button.onclick]);
+  });
+  updateEdits();
 }
-for(const [key,label,action,id] of commands)if(id)$(id).onclick=action;
-for(const n of notes.filter(n=>tag(n))){
-  const button=document.createElement("button");
-  button.textContent=clock(n.t)+"  "+tag(n);
-  button.title="Loop this candidate and show cents";
-  button.onclick=()=>{
-    a=Math.max(0,n.t-.18);b=Math.min(duration,end(notes.indexOf(n))+.12);
-    if(!centsView)changeView();
-    setLoop(true);seek(a);play();
-  };
-  $("markers").append(button);
-  commands.push(["",button.textContent,button.onclick]);
+
+function loadRecording(data,paired=false){
+  const time=paired?audio.currentTime:0,playing=paired&&!audio.paused;
+  audio.pause();
+  if(editing)setEditing(false);
+  if(paired)takeHistory.set(notes,{initialStrings,undoStack,redoStack});
+  for(const url of sources.values())URL.revokeObjectURL(url);
+  sources.clear();
+  for(const key of Object.keys(song))delete song[key];
+  Object.assign(song,data);
+  ({notes,pitch,hop,duration}=song);
+  last=notes.length-1;
+  independent=notes[0].end!=null;
+  selected=shown=-1;
+  const history=takeHistory.get(notes);
+  initialStrings=history?.initialStrings??notes.map(n=>n.string);
+  undoStack=history?.undoStack??[];
+  redoStack=history?.redoStack??[];
+  if(!paired){
+    a=0;b=duration;looping=false;speed=1;mode="original";mix="single";
+    $("speed").textContent="1×";
+    $("loop").setAttribute("aria-pressed","false");
+    centsView=false;
+    $("view").textContent="Pitch / Hz";
+    $("view").setAttribute("aria-pressed","false");
+  }
+  configureRecording();
+  refreshAudio(time,playing);
 }
+
+function switchPart(){
+  const {partner,...currentPart}=song;
+  if(partner)loadRecording({...partner,partner:currentPart},true);
+}
+
+__IMPORT_AUDIO__
 const dialog=$("commands"),search=$("search");
 let focusBeforeDialog;
-dialog.onclose=()=>focusBeforeDialog?.focus();
+dialog.onclose=()=>{if(!$("import").open)focusBeforeDialog?.focus()};
 function list(){
   $("actions").replaceChildren();
   for(const [key,label,action] of commands){
@@ -576,11 +672,15 @@ search.onkeydown=e=>{if(e.key==="Enter")$("actions").firstElementChild?.click()}
 $("shortcuts").onclick=()=>{focusBeforeDialog=document.activeElement;search.value="";list();dialog.showModal();search.focus()};
 $("close").onclick=()=>dialog.close();
 document.addEventListener("keydown",e=>{
+  if($("import").open)return;
   if(dialog.open){
     if(e.key==="Escape"){e.preventDefault();dialog.close()}
     return;
   }
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;
+  if(canImport&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="o"){
+    e.preventDefault();openRecording();return;
+  }
   if((e.metaKey||e.ctrlKey)&&!e.altKey&&["s","z"].includes(e.key.toLowerCase())){
     e.preventDefault();
     if(e.key.toLowerCase()==="s")saveCopy();
@@ -616,7 +716,7 @@ for(const id of ["wave","roll"]){
   el.onpointermove=e=>{if(el.hasPointerCapture(e.pointerId))scrub(e)};
 }
 window.addEventListener("resize",draw);
-updateEdits();
+configureRecording();
 draw();
 </script>
 </body>
