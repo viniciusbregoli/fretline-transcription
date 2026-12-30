@@ -23,9 +23,11 @@ class Layout:
 
 
 PARTIALS = partial_indices()
+EXTENDED_PARTIALS = partial_indices(extended=True)
 LAYOUTS = {
     "compact": Layout(32, PARTIALS, (0, 1, 1, 1, 1, 0)),
-    "temporal": Layout(48, partial_indices(extended=True), (0, 1, 1, 2, 4, 1, 0)),
+    "temporal": Layout(48, EXTENDED_PARTIALS, (0, 1, 1, 2, 4, 1, 0)),
+    "extended": Layout(48, EXTENDED_PARTIALS, (0, 1, 1, 2, 4, 8, 1, 0)),
 }
 KERNELS = LAYOUTS["compact"].kernels
 

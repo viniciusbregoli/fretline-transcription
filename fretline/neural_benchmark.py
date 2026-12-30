@@ -138,13 +138,13 @@ def main():
         parser.error("--electric only applies to training")
     architecture = args.architecture or "compact"
     if args.model is None:
-        stem = "temporal" if architecture == "temporal" else "neural"
+        stem = "neural" if architecture == "compact" else architecture
         args.model = Path("runs") / (stem + ("-electric" if args.electric else "") + ".npz")
     if args.train:
         from .training import fit
 
         players = TRAIN_PLAYERS - {args.player}
-        recordings = training_data(args.data, players, releases=architecture == "temporal", electric=args.electric)
+        recordings = training_data(args.data, players, releases=architecture != "compact", electric=args.electric)
         fit(recordings, args.model, args.device, args.steps, players, architecture=architecture)
     with np.load(args.model, allow_pickle=False) as model_data:
         if args.player in model_data["training_players"]:

@@ -10,6 +10,14 @@ import torch.nn.functional as F
 from .network import LAYOUTS, POSITION, Network, predict
 
 
+class ResidualBlock(nn.Sequential):
+    scale = 0.65
+
+    def forward(self, x):
+        convolve, normalize, activate, dropout = self
+        return dropout(activate(normalize(convolve(x)) + self.scale * x))
+
+
 class GuitarNetwork(nn.Module):
     def __init__(self, architecture="compact"):
         super().__init__()
@@ -20,13 +28,14 @@ class GuitarNetwork(nn.Module):
         self.blocks = nn.ModuleList()
         channels = layout.partials.shape[1] + 1
         for size, d in zip(layout.kernels[:-1], layout.dilation[:-1], strict=True):
-            self.blocks.append(nn.Sequential(
+            block = ResidualBlock if architecture == "extended" and size == 3 else nn.Sequential
+            self.blocks.append(block(
                 nn.Conv2d(channels, layout.width, size, padding=(d, size // 2),
                           dilation=(max(1, d), 1), bias=False),
                 nn.BatchNorm2d(layout.width), nn.ReLU(), nn.Dropout2d(0.05 if size == 3 else 0),
             ))
             channels = layout.width
-        self.output = nn.Conv2d(channels, 9 if architecture == "temporal" else 8, 1)
+        self.output = nn.Conv2d(channels, 8 if architecture == "compact" else 9, 1)
 
     def forward(self, x):
         batch, time, _ = x.shape
@@ -40,6 +49,10 @@ class GuitarNetwork(nn.Module):
         self.cpu().eval()
         with torch.no_grad():
             conv = [torch.nn.utils.fusion.fuse_conv_bn_eval(b[0], b[1]) for b in self.blocks]
+            for block, layer in zip(self.blocks, conv, strict=True):
+                if isinstance(block, ResidualBlock):
+                    # The center tap is at the current time and pitch even with dilation.
+                    layer.weight[:, :, 1, 1] += block.scale * torch.eye(layer.in_channels)
             layers = [(c.weight.permute(2, 3, 1, 0).contiguous().numpy(), c.bias.numpy()) for c in conv]
             # The release target shapes the hidden layers during training. The
             # decoder still uses the sustain output and eight-channel format.
@@ -79,17 +92,27 @@ def pack(recordings, length, *, dtype=torch.float32):
     return tracks, np.cumsum([0, *starts])
 
 
+def equalize(x):
+    """Vary the recording's spectral balance while keeping silent bins silent."""
+    bands = torch.randn(len(x), 1, 7) * 0.35
+    # Both resolutions hear the same EQ. Attenuate the change near log(1 + 0).
+    curve = F.interpolate(bands, size=x.shape[-1] // 2, mode="linear", align_corners=True)
+    return (x + (1 - torch.exp(-x)) * curve.repeat(1, 1, 2)).relu()
+
+
 def fit(recordings, path, device, steps, players, *, architecture="compact"):
     torch.manual_seed(7)
     rng = np.random.default_rng(7)
     length, batch = 128, 8
     # The full cached training set is larger than the network. Store temporal
     # crops in half precision and do all training math in single precision.
-    storage = torch.float16 if architecture == "temporal" else torch.float32
+    storage = torch.float32 if architecture == "compact" else torch.float16
     tracks, bounds = pack(recordings, length, dtype=storage)
     model = GuitarNetwork(architecture).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
-    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 0.005, total_steps=steps, pct_start=0.08)
+    extended = architecture == "extended"
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 0.004 if extended else 0.005,
+                                                   total_steps=steps, pct_start=0.075 if extended else 0.08)
     for step in range(1, steps + 1):
         # Sample uniformly over legal starts without joining two recordings.
         indices = rng.integers(bounds[-1], size=batch)
@@ -97,6 +120,8 @@ def fit(recordings, path, device, steps, players, *, architecture="compact"):
         crops = list(zip(files, indices - bounds[files], strict=True))
         inputs = torch.stack([tracks[f][0][i:i + length] for f, i in crops]).float()
         inputs *= torch.rand(batch, 1, 1) * 0.5 + 0.75
+        if extended:
+            inputs = equalize(inputs)
         labels = torch.stack([tracks[f][1][i:i + length] for f, i in crops]).float()
         cost = loss(model(inputs.to(device)), labels.to(device))
         optimizer.zero_grad()
