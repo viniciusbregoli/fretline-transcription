@@ -207,6 +207,124 @@ class StudioTests(unittest.TestCase):
         p.keyboard.press("Escape")
         self.assertEqual(p.evaluate("song.title"), "Initial take")
 
+    def test_pitch_comparison_counts_timing_errors_and_missing_frames(self):
+        p = self.page
+        result = p.evaluate("""()=>{
+          const reference={curve:Array(23).fill(57)};
+          const take={curve:[57,57,...Array(10).fill(57.2),...Array(5).fill(57.5)]};
+          return comparePitch(reference,take);
+        }""")
+        self.assertEqual(result["coverage"], 75)
+        self.assertEqual(result["score"], 50)
+        self.assertAlmostEqual(result["mean"], 30)
+        self.assertIsNone(result["rows"][20]["delta"])
+        self.assertFalse(result["rows"][-1]["scored"])
+
+    def test_practice_uses_pick_time_for_bends_and_releases(self):
+        p = self.page
+        p.keyboard.press("f")
+        hints = p.evaluate("""()=>{
+          const note=(rise,release)=>({midi:57,bend:200,curve:Array.from({length:100},
+            (_,i)=>i>=rise&&i<release?59:57)});
+          const target=note(20,70);
+          return [note(32,70),note(20,50),note(20,70)].map(n=>{
+            n.curve[13]=59;
+            compareRecording(new Blob(),{notes:[n]});
+            return practiceHint(target,n,comparePitch(target,n));
+          });
+        }""")
+        self.assertIn("bend about 120 ms late", hints[0])
+        self.assertIn("release about 200 ms early", hints[1])
+        self.assertIn("within 5¢", hints[2])
+
+    def test_matching_a_file_preserves_edits_and_leaves_the_reply_out_of_the_copy(self):
+        p = self.page
+        for key in ["e", "3", "Escape", "f"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("document.activeElement.id"), "playTarget")
+        self.assertIn("String 3", p.locator("#practiceTitle").text_content())
+        p.keyboard.press("Control+k")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "search")
+        p.locator("#search").fill("compare a local recording")
+        p.keyboard.press("Enter")
+        self.assertTrue(p.locator("#import").is_visible())
+        self.assertFalse(p.locator("#leadChoice").is_visible())
+        t = np.arange(RATE) / RATE
+        data = wav_bytes(tone(224) * np.exp(-(t - 0.1) * 4))
+        p.locator("#localFile").set_input_files({"name": "reply.wav", "mimeType": "audio/wav", "buffer": data})
+        p.wait_for_function('!importer.open || $("fileError").textContent || !$("unsaved").hidden')
+        self.assertFalse(p.evaluate("importer.open"))
+        self.assertIn("sharp", p.locator("#practiceHint").text_content())
+        self.assertEqual(p.locator("#practiceOther").text_content(), "Your take")
+        with p.expect_download() as compare:
+            p.keyboard.press("c")
+        with compare.value.path().open() as output:
+            rows = list(csv.DictReader(output))
+        self.assertAlmostEqual(float(rows[12]["difference_cents"]), 31, delta=2)
+        p.keyboard.press("u")
+        self.assertEqual(p.locator("#practiceOther").text_content(), "Straight tab")
+        p.keyboard.press("u")
+        p.keyboard.press("2")
+        p.wait_for_function("!practiceState.media.paused")
+        p.keyboard.press("Escape")
+        self.assertTrue(p.evaluate("!practice.open && !practiceState"))
+        self.assertEqual(p.evaluate("notes[0].string"), 3)
+        self.assertEqual(p.evaluate("song.title"), "Initial take")
+        with p.expect_download() as saved:
+            p.keyboard.press("Control+s")
+        text = saved.value.path().read_text()
+        self.assertNotIn(base64.b64encode(data).decode(), text)
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("notes[0].string"), 4)
+
+    def test_practice_microphone_and_escape_return_focus_to_the_match_controls(self):
+        p = self.page
+        self.fake_microphone()
+        p.locator("#practiceOpen").click()
+        p.locator("#recordAttempt").click()
+        self.assertEqual(p.evaluate("requests"), 0)
+        self.assertFalse(p.locator("#leadChoice").is_visible())
+        p.keyboard.press("Space")
+        p.wait_for_function("capture?.length>capture?.rate*.6")
+        p.keyboard.press("Space")
+        p.wait_for_function('!$("micUse").hidden')
+        self.assertIn("Compare", p.locator("#micUse").text_content())
+        p.keyboard.press("t")
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("document.activeElement.id"), "recordAttempt")
+        self.assertEqual(p.evaluate("fakeTrack.readyState"), "ended")
+        self.assertIn("A4", p.locator("#practiceHint").text_content())
+        self.assertIn("A3", p.locator("#practiceHint").text_content())
+        p.keyboard.press("Escape")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "practiceOpen")
+        self.assertFalse(p.evaluate("practice.open"))
+
+    def test_practice_navigation_preserves_the_timeline_on_a_small_screen(self):
+        p = self.page
+        p.set_viewport_size({"width": 390, "height": 844})
+        p.keyboard.press("r")
+        p.wait_for_function("audio.readyState>=2")
+        p.keyboard.press("f")
+        self.assertEqual(p.evaluate("practiceState.indices.length"), 2)
+        self.assertTrue(p.locator("#practicePrevious").is_disabled())
+        p.keyboard.press("k")
+        self.assertTrue(p.locator("#practiceNext").is_disabled())
+        first = p.locator("#practiceTitle").text_content()
+        p.keyboard.press("j")
+        self.assertNotEqual(p.locator("#practiceTitle").text_content(), first)
+        self.assertTrue(p.evaluate("practice.scrollWidth<=practice.clientWidth"))
+        p.keyboard.press("s")
+        self.assertEqual(p.evaluate("practiceState.speed"), 0.75)
+        p.keyboard.press("1")
+        p.wait_for_function("!practiceState.media.paused")
+        p.keyboard.press("o")
+        self.assertTrue(p.evaluate("practiceState.media.paused"))
+        p.keyboard.press("Escape")
+        self.assertTrue(p.evaluate("practice.open && !importer.open"))
+        p.keyboard.press("Escape")
+        self.assertEqual(p.evaluate("audio.currentTime"), 0)
+
     def test_each_part_preserves_edits_and_time(self):
         p = self.page
         p.keyboard.press("e")
@@ -273,6 +391,8 @@ class StudioTests(unittest.TestCase):
         p.wait_for_function('!importer.open || $("fileError").textContent')
         self.assertFalse(p.locator("#fileError").text_content())
         self.assertTrue(p.evaluate("song.lead"))
+        self.assertTrue(p.evaluate("centsView"))
+        self.assertEqual(p.locator("#view").get_attribute("aria-pressed"), "true")
         self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.end,n.bend,n.vibrato,n.depth])"),
                          [[n.time, n.midi, n.string, n.end, n.bend, n.vibrato, n.depth] for n in expected])
         self.assertIn("Hz", p.locator("#markers").text_content())
