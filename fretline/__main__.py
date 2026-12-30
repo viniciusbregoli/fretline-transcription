@@ -8,6 +8,24 @@ from pathlib import Path
 import numpy as np
 
 from .audio import read_audio, transcribe
+from .pitch import track_pitch
+
+
+def write_pitch(writer, samples, rate, notes):
+    writer.writerow(["time_s", "hz", "periodicity", "onset_s", "midi", "string", "fret", "cents_from_midi"])
+    events = [(n.time, n.midi) for n in notes]
+    for frame in track_pitch(samples, rate, events):
+        hz = "" if frame.hz is None else f"{frame.hz:.3f}"
+        row = [f"{frame.time:.6f}", hz, f"{frame.periodicity:.4f}"]
+        if frame.event_index is None:
+            writer.writerow(row + [""] * 5)
+            continue
+        note = notes[frame.event_index]
+        cents = ""
+        if frame.hz is not None:
+            offset = 1200 * np.log2(frame.hz / 440) + 100 * (69 - note.midi)
+            cents = f"{offset:.2f}"
+        writer.writerow(row + [f"{note.time:.3f}", note.midi, note.string, note.fret, cents])
 
 
 def main():
@@ -16,10 +34,15 @@ def main():
     parser.add_argument("--model", type=Path, default=Path("runs/strings.npy"))
     parser.add_argument("--suppress-retriggers", action="store_true",
                         help="Filter possible extra attacks during bends and vibrato")
+    parser.add_argument("--pitch", action="store_true", help="Write a pitch curve instead of one row per attack")
     args = parser.parse_args()
-    notes = transcribe(*read_audio(str(args.wav)), np.load(args.model, allow_pickle=False),
+    samples, rate = read_audio(str(args.wav))
+    notes = transcribe(samples, rate, np.load(args.model, allow_pickle=False),
                        suppress_retriggers=args.suppress_retriggers)
     writer = csv.writer(sys.stdout)
+    if args.pitch:
+        write_pitch(writer, samples, rate, notes)
+        return
     writer.writerow(["onset_s", "midi", "string", "fret"])
     for note in notes:
         writer.writerow([f"{note.time:.3f}", note.midi, note.string, note.fret])
