@@ -1,0 +1,44 @@
+<dialog id="practice" aria-labelledby="practiceTitle">
+<div class="row">
+<span class="small">Pitch practice</span>
+<div class="group">
+<button id="practicePrevious">Prev <kbd>J</kbd></button>
+<button id="practiceNext">Next <kbd>K</kbd></button>
+<button id="practiceClose">Close <kbd>Esc</kbd></button>
+</div>
+</div>
+<div class="row" id="practiceHeading">
+<h2 id="practiceTitle"></h2><span class="readout" id="practiceMotion"></span>
+</div>
+<div class="group" id="practiceLegend">
+<span><i class="dot"></i> Recording</span>
+<span><i class="dot"></i> <span id="practiceOther">Straight tab</span></span>
+<span>±20¢ band</span>
+</div>
+<canvas id="practicePlot" role="img" aria-label="Pitch in cents since the pick"></canvas>
+<div id="practiceNumbers" aria-live="polite">
+<div><strong id="matchScore"></strong><span>Within 20¢</span></div>
+<div><strong id="matchError"></strong><span>Mean abs. error</span></div>
+<div><strong id="matchCoverage"></strong><span>Coverage</span></div>
+</div>
+<p id="practiceHint"></p>
+<div class="row" id="practiceListen">
+<div class="group">
+<button id="playTarget">Recording <kbd>1</kbd></button>
+<button id="playAttempt"><span>Straight tab</span> <kbd>2</kbd></button>
+<button id="practiceSpeed"><span>1×</span> <kbd>S</kbd></button>
+</div>
+<button id="switchComparison" hidden><span>Show straight tab</span> <kbd>U</kbd></button>
+</div>
+<div id="practiceInputs" class="row">
+<span>Play this note once. The two picks will line up automatically.</span>
+<div class="group">
+<button id="chooseAttempt">Open take <kbd>O</kbd></button>
+<button id="recordAttempt"><span class="record-dot"></span> Record <kbd>N</kbd></button>
+</div>
+</div>
+<div class="row" id="practiceBottom">
+<span><kbd>Space</kbd> Play or pause &nbsp; <kbd>?</kbd> Keys</span>
+<button id="saveComparison">Pitch CSV <kbd>C</kbd></button>
+</div>
+</dialog>

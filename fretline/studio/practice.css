@@ -1,0 +1,43 @@
+#practiceOpen{color:var(--mint);background:#1c2821;border-color:#415f4e;font-size:13px}
+#practice{width:min(744px,95%);max-height:94dvh;padding:22px 24px}
+#practice::backdrop{background:#070a09cc}
+#practice button{width:auto;font-size:13px;border:1px solid var(--line);background:#212a25;padding:7px 10px;min-height:34px}
+#practice button:disabled{opacity:.4}
+#practice button:hover:enabled{border-color:var(--low)}
+#practice button[aria-pressed=true],#practice #recordAttempt{background:var(--mint);color:#102017}
+#practice button[aria-pressed=true] kbd,#practice #recordAttempt kbd{color:inherit;border-color:#468563}
+#practice #practiceClose,#practice #saveComparison{background:none;color:var(--low)}
+#practice .group{gap:7px;flex-wrap:wrap}
+#practiceHeading{margin:16px 0 7px}
+#practiceTitle{font-size:clamp(17px,2vw,24px);letter-spacing:-.04em;margin:0}
+#practiceMotion{color:var(--mint);font-size:13px}
+#practiceLegend{padding:12px 0;font:12px var(--mono)}
+#practiceLegend>span:first-child{color:var(--mint)}
+#practiceLegend>span:nth-child(2){color:var(--gold);margin-left:12px}
+#practiceLegend>span:last-child{margin-left:auto;color:var(--low)}
+#practicePlot{height:clamp(156px,29dvh,255px);border-radius:7px;background:#101512}
+#practiceNumbers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0 10px}
+#practiceNumbers strong{display:block;font:500 clamp(23px,4vw,31px)/1.2 var(--mono);letter-spacing:-.07em}
+#practiceNumbers span,#practiceBottom{color:var(--low);font-size:12px}
+#practiceNumbers div+div{border-left:1px solid var(--line);padding-left:20px}
+#matchScore{color:var(--mint)}
+#practiceHint{font-size:14px;margin:14px 0;line-height:1.5;overflow-wrap:anywhere}
+#practiceInputs{border-top:1px solid var(--line);margin-top:16px;padding:16px 0 7px}
+#practiceInputs>span{flex:1 1 215px;font-size:13px;line-height:1.5;color:var(--low)}
+#practiceBottom{margin-top:8px}
+#practice #saveComparison{font-size:12px;padding:4px 7px;min-height:28px}
+@media(max-width:640px){
+ #practice{padding:14px}
+ #practiceOpen{min-height:32px}
+ #practice button{font-size:12px;padding:6px 7px;gap:4px}
+ #practice .group{gap:5px}
+ #practiceHeading{margin-top:12px;gap:6px}
+ #practicePlot{height:180px}
+ #practiceNumbers div+div{padding-left:10px}
+ #practiceLegend,#practiceNumbers span{font-size:11px}
+ #practiceLegend>span:nth-child(2){margin-left:4px}
+ #practiceHint{font-size:13px}
+ #practiceInputs .group{width:100%}
+ #practiceInputs button{flex:1;justify-content:center}
+ #practiceBottom{font-size:11px;gap:5px}
+}

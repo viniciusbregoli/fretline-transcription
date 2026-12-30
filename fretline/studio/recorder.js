@@ -90,20 +90,21 @@ function tuner(pitch,peaks){
 function recordView(stage){
   $("recorder").hidden=false;
   $("recorder").dataset.state=stage;
-  $("importTitle").textContent=calibrating?"Record open strings":"Record a take";
+  $("importTitle").textContent=practice.open?"Record your version":calibrating?"Record open strings":"Record a take";
   for(const id of ["fileHint","pick","fileName","clearGuitar","micOpen","progress","unsaved","saveFirst","replace"])$(id).hidden=true;
   $("cancelFile").firstChild.textContent="Cancel ";
   $("calibrationHint").hidden=true;
-  $("leadChoice").hidden=calibrating||stage==="waiting"||stage==="recording";
+  $("leadChoice").hidden=calibrating||practice.open||stage==="waiting"||stage==="recording";
   $("fileStage").textContent=$("fileError").textContent="";
   $("micLabel").textContent={ready:"Ready",waiting:"Waiting for input",recording:"Recording",review:"Playback"}[stage];
   const review=stage==="review";
   $("micPreview").hidden=$("micUse").hidden=$("micSave").hidden=$("micRetry").hidden=!review;
   $("micStart").hidden=stage!=="ready";
   $("micStop").hidden=stage!=="recording";
-  $("micUse").firstChild.textContent=calibrating?"Calibrate ":"Transcribe ";
+  $("micUse").firstChild.textContent=practice.open?"Compare ":calibrating?"Calibrate ":"Transcribe ";
   $("micHint").textContent=review?"Your microphone is off. Listen back or save the WAV.":
     calibrating?"Play low E, A, D, G, B, high E. Let each string ring for a second, then mute it.":
+    practice.open?"Play "+$("practiceTitle").textContent+" once. Press Space to start or stop. Audio stays on this device.":
     stage==="recording"?"Play a single guitar. Press Space to finish.":"Recording starts when you allow microphone access. Audio stays on this device.";
   $(({ready:"micStart",waiting:"cancelFile",recording:"micStop",review:"micUse"})[stage]).focus();
 }

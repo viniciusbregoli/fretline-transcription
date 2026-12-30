@@ -78,9 +78,12 @@ function importView(stage){
   $("cancelFile").firstChild.textContent=takeFile?"Back ":"Cancel ";
   $("fileName").hidden=false;
   $("micOpen").hidden=stage!=="choose";
-  $("leadChoice").hidden=calibrating||running||confirm;
-  $("importTitle").textContent=calibrating?"Calibrate your guitar":
+  $("leadChoice").hidden=calibrating||practice.open||running||confirm;
+  $("importTitle").textContent=practice.open?"Compare a take":calibrating?"Calibrate your guitar":
     studioModel.profile?"Open a recording with calibration":"Open a guitar recording";
+  $("fileHint").textContent=practice.open?
+    "Choose a recording of one note. Your performance and tab stay open. The comparison is temporary.":
+    "Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.";
   $("fileHint").hidden=running||confirm||calibrating;
   $("calibrationHint").hidden=running||!calibrating;
   $("clearGuitar").hidden=running||!calibrating||!studioModel.profile;
@@ -94,8 +97,9 @@ function importView(stage){
 }
 function openRecording(file,calibration=false,record=false,lead=song.lead){
   if(importer.open||dialog.open)return;
+  if(practice.open)stopPractice();
   calibrating=calibration;
-  $("leadMode").checked=Boolean(lead);
+  $("leadMode").checked=practice.open||Boolean(lead);
   returnFocus=dialog.contains(document.activeElement)?focusBeforeDialog:document.activeElement;
   audio.pause();
   $("fileName").textContent="";
@@ -108,7 +112,7 @@ function requestImport(file){
   if(!file||worker)return;
   pendingFile=file;
   $("fileName").textContent=file.name;
-  if(!calibrating&&hasEdits())importView("confirm");
+  if(!practice.open&&!calibrating&&hasEdits())importView("confirm");
   else startImport();
 }
 async function startImport(){
@@ -148,6 +152,11 @@ async function startImport(){
       }
       try{
         const result=data.result;
+        if(practice.open){
+          compareRecording(file,result);
+          closeImport();
+          return;
+        }
         result.title=file.name.replace(/\.[^.]+$/,"")||"Guitar take";
         result.source=studioModel.profile?"Local recording · Calibrated":"Local recording";
         result.midi=expressiveMidi(result);
@@ -175,7 +184,9 @@ function backOrClose(){
     reviewTake();
   }else closeImport();
 }
-importer.oncancel=event=>{event.preventDefault();backOrClose()};
+importer.oncancel=event=>{
+  if(event.target===importer){event.preventDefault();backOrClose()}
+};
 $("pick").onclick=()=>picker.click();
 picker.onchange=()=>requestImport(picker.files[0]);
 $("saveFirst").onclick=saveCopy;
@@ -198,7 +209,7 @@ window.addEventListener("drop",event=>{
   event.preventDefault();
   document.body.classList.remove("dragging");
   const file=event.dataTransfer.files[0];
-  if(!file||!$("progress").hidden||!$("recorder").hidden)return;
+  if(!file||importer.open&&(!$("progress").hidden||!$("recorder").hidden))return;
   if(importer.open)requestImport(file);
   else openRecording(file);
 });

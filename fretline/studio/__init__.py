@@ -33,12 +33,16 @@ def package(layers):
 
 
 def embed(template, model):
-    worker = weights = controls = ""
+    worker = weights = controls = practice = style = ""
     if model is not None:
         worker = "\n".join((ROOT / name).read_text() for name in
                            ("inference.js", "calibration.js", "decode.js", "tracking.js", "lead.js", "engine.js"))
         weights = json.dumps(package(model), separators=(",", ":"), allow_nan=False)
-        controls = (ROOT / "import.js").read_text() + "\n" + (ROOT / "recorder.js").read_text()
+        controls = "\n".join((ROOT / name).read_text() for name in ("import.js", "recorder.js", "practice.js"))
+        practice = (ROOT / "practice.html").read_text()
+        style = (ROOT / "practice.css").read_text()
     return (template.replace("__TRANSCRIBER__", worker)
             .replace("__WEIGHTS__", weights)
+            .replace("__PRACTICE_DIALOG__", practice)
+            .replace("__PRACTICE_STYLE__", style)
             .replace("__IMPORT_AUDIO__", controls))
