@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
+from .benchmark import matching_pairs
 from .network import load_model
 from .neural_benchmark import score
 from .polyphony import TimedNote, transcribe
@@ -54,6 +55,9 @@ def evaluate(root, model, pieces, source):
         samples = recording(root, "P3", source, name, group="music")
         estimates = transcribe(samples, RATE, model)
         detail = score(notes, estimates)
+        detail["high_reference"] = sum(12 <= n.fret <= 22 for n in notes)
+        detail["high_predictions"] = sum(12 <= n.fret <= 22 for n in estimates)
+        detail["high_tabs"] = sum(12 <= n.fret <= 22 for n, _ in matching_pairs(notes, estimates, tab=True))
         totals.update(detail)
         details[name] = dict(detail)
     denom = totals["predicted"] + totals["reference"]
