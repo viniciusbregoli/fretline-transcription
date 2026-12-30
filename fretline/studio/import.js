@@ -12,7 +12,7 @@ function setProfile(profile){
 setProfile(studioModel.profile??null);
 
 // Match Python exactly on PCM WAV files. Let the browser handle other codecs.
-function pcmWav(buffer){
+function pcmWav(buffer,playback=false){
   if(buffer.byteLength<44)return null;
   const view=new DataView(buffer);
   if(view.getUint32(0)!==0x52494646||view.getUint32(8)!==0x57415645)return null;
@@ -28,6 +28,14 @@ function pcmWav(buffer){
       if(!channels||rate<16000||rate>384000)return null;
     }else if(id===0x64617461&&channels){
       const samples=new Float32Array(Math.floor(length/(2*channels)));
+      if(playback&&channels===2){
+        const right=new Float32Array(samples.length);
+        for(let i=0;i<samples.length;i++){
+          samples[i]=view.getInt16(pos+4*i,true)/32768;
+          right[i]=view.getInt16(pos+4*i+2,true)/32768;
+        }
+        return {samples,right,rate};
+      }
       for(let i=0;i<samples.length;i++){
         let sum=0;
         for(let c=0;c<channels;c++)sum+=view.getInt16(pos+2*(i*channels+c),true);
@@ -40,14 +48,18 @@ function pcmWav(buffer){
   return null;
 }
 
-async function decodeFile(file){
+async function decodeFile(file,playback=false){
   const buffer=await file.arrayBuffer();
-  const wav=pcmWav(buffer);
+  const wav=pcmWav(buffer,playback);
   if(wav)return wav;
-  const context=new OfflineAudioContext(1,1,16000);
+  // Keep the stereo field and high partials for editing. The network uses mono at 16 kHz.
+  const context=new OfflineAudioContext(1,1,playback?48000:16000);
   let decoded;
   try{decoded=await context.decodeAudioData(buffer)}
   catch{throw new Error("Cannot decode this file. Try a WAV or MP3 recording.")}
+  if(playback&&decoded.numberOfChannels===2){
+    return {samples:decoded.getChannelData(0),right:decoded.getChannelData(1),rate:decoded.sampleRate};
+  }
   const samples=new Float32Array(decoded.length);
   for(let c=0;c<decoded.numberOfChannels;c++){
     const channel=decoded.getChannelData(c);
