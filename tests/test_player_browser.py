@@ -24,7 +24,7 @@ class PlayerBrowserTests(unittest.TestCase):
 
         driver = sync_playwright().start()
         cls.addClassCleanup(driver.stop)
-        cls.browser = driver.chromium.launch(headless=True, args=["--mute-audio"])
+        cls.browser = driver.chromium.launch(headless=True, args=["--mute-audio", "--disable-audio-output"])
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):

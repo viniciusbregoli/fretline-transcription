@@ -11,6 +11,7 @@ import numpy as np
 
 from fretline.audio import read_audio
 from fretline.calibrate import calibrate
+from fretline.double_stops import follow
 from fretline.electric_study import comparison
 from fretline.lead import transcribe as transcribe_lead
 from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
@@ -18,6 +19,7 @@ from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, transcribe
 from fretline.studio import package
 from test_calibration import STRETCH, pluck, six_strings
+from test_double_stops import bent_pair
 from test_fretline import RATE, tone, wav_bytes
 from test_fretline import pluck as moving_note
 
@@ -76,7 +78,7 @@ class StudioTests(unittest.TestCase):
 
         driver = sync_playwright().start()
         cls.addClassCleanup(driver.stop)
-        cls.browser = driver.chromium.launch(headless=True, args=["--mute-audio"])
+        cls.browser = driver.chromium.launch(headless=True, args=["--mute-audio", "--disable-audio-output"])
         cls.addClassCleanup(cls.browser.close)
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
@@ -139,6 +141,105 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(actual), 2 if "simd" in payload else 1)
         for output in actual:
             np.testing.assert_allclose(np.asarray(output).reshape(expected.shape), expected, atol=1e-5)
+
+    def test_double_stop_worker_follows_the_lower_string_into_unison(self):
+        p = self.page
+        p.keyboard.press("u")
+        self.assertTrue(p.locator("#pairsMode").is_checked())
+        self.assertFalse(p.locator("#leadMode").is_checked())
+        p.keyboard.press("g")
+        self.assertFalse(p.locator("#pairsMode").is_checked())
+        p.locator("#pairsMode").focus()
+        p.keyboard.press("Space")
+        self.assertTrue(p.locator("#pairsMode").is_checked())
+        self.assertFalse(p.locator("#leadMode").is_checked())
+        p.keyboard.press("Escape")
+        p.wait_for_function("!importer.open")
+        for interval, exercise in [(2, 7), (5, 4)]:
+            audio, notes, _, _ = bent_pair(interval, delay=18, exercise=exercise)
+            if exercise == 4:
+                notes[1] = TimedNote(.38, 67, 2, 3.2)
+            samples = audio.astype("<f4")
+            expected = recording_data(samples, RATE, follow(samples, notes), "Pair")["notes"]
+            payload = dict(data=base64.b64encode(samples.tobytes()).decode(),
+                           notes=[dict(t=n.time, end=n.end, midi=n.midi, fret=n.fret, string=n.string)
+                                  for n in notes])
+            actual = p.evaluate("""async event=>{
+              const entry=`self.onmessage=({data:{data,notes}})=>{
+                const audio=new Float32Array(Uint8Array.from(atob(data),b=>b.charCodeAt(0)).buffer);
+                self.postMessage(track(audio,notes,false,null,true));
+              };`;
+              const url=URL.createObjectURL(new Blob([$("transcriber").textContent,entry],{type:"text/javascript"}));
+              const worker=new Worker(url);
+              try{
+                return await new Promise((resolve,reject)=>{
+                  worker.onmessage=e=>resolve(e.data);
+                  worker.onerror=e=>reject(new Error(e.message));
+                  worker.postMessage(event);
+                });
+              }finally{worker.terminate();URL.revokeObjectURL(url)}
+            }""", payload)
+            self.assertEqual(len(actual), 2)
+            for source, result in zip(expected, actual, strict=True):
+                np.testing.assert_allclose(result.pop("curve"), source.pop("curve"), atol=.002)
+                self.assertEqual(result, source)
+
+    def test_double_stop_loop_compares_the_same_moment_and_isolates_each_string(self):
+        samples, notes, _, _ = bent_pair(delay=18)
+        with patch("fretline.electric_study.recording", return_value=samples), \
+                patch("fretline.electric_study.transcribe", side_effect=[notes, follow(samples, notes)]) as decode, \
+                patch("fretline.electric_study.reference", return_value={"11": notes}):
+            data = comparison(Path(), None, self.model, piece=11, pairs=True)
+        self.assertEqual([call.kwargs for call in decode.call_args_list], [{"pairs": False}, {"pairs": True}])
+        self.assertNotIn("audio", data["partner"])
+        path = self.path.with_name("double-stops.html")
+        path.write_text(document(data, self.model))
+        p = self.page
+        p.goto(path.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("[song.part,looping,centsView,speed,song.cue.strings]"),
+                         ["Double stops", True, False, .5, [2, 1]])
+        p.keyboard.press("Space")
+        p.wait_for_function("audio.currentTime>.44")
+        p.keyboard.press("4")
+        p.wait_for_function("!audio.paused && audio.readyState>=2")
+        self.assertEqual(p.evaluate("[mode,soloString]"), ["curve", 2])
+        first = p.evaluate("audio.src")
+        p.keyboard.press("5")
+        p.wait_for_function("audio.readyState>=2")
+        self.assertNotEqual(first, p.evaluate("audio.src"))
+        self.assertEqual(p.locator("#soloHeld").get_attribute("aria-pressed"), "true")
+        p.keyboard.press("r")
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("[song.part,looping,speed,soloString]"), ["Standard", True, .5, 1])
+        p.keyboard.press("3")
+        self.assertIsNone(p.evaluate("soloString"))
+        p.keyboard.press("Escape")
+        p.keyboard.press("Home")
+        p.keyboard.press("Control+k")
+        p.locator("#search").fill("loop the detected")
+        p.keyboard.press("Enter")
+        self.assertAlmostEqual(p.evaluate("audio.currentTime"), .38, delta=.002)
+        self.assertTrue(p.evaluate("looping"))
+        p.keyboard.press("r")
+        p.wait_for_function("audio.readyState>=2")
+        p.evaluate("""()=>{
+          const {versions,part,partner,...take}=song;
+          loadRecording({...take,title:"Local pair"});
+        }""")
+        self.assertFalse(p.evaluate("looping"))
+        self.assertFalse(p.locator("#readings").is_visible())
+        self.assertFalse(p.locator("#accompaniment").is_visible())
+        self.assertTrue(p.locator("#cue").is_visible())
+        p.keyboard.press("y")
+        p.keyboard.press("4")
+        p.wait_for_function("audio.readyState>=2")
+        p.keyboard.press("e")
+        p.keyboard.press("3")
+        self.assertEqual(p.evaluate("[soloString,song.cue.strings]"), [3, [3, 1]])
+        p.keyboard.press("Escape")
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("[soloString,song.cue.strings]"), [2, [2, 1]])
 
     def fake_microphone(self, mode="tone"):
         # Route a Web Audio oscillator into the recorder without requesting a device.
