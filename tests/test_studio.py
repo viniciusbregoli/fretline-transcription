@@ -1,3 +1,4 @@
+import base64
 import csv
 from importlib.util import find_spec
 import io
@@ -8,10 +9,12 @@ import unittest
 import numpy as np
 
 from fretline.audio import read_audio
+from fretline.calibrate import calibrate
 from fretline.network import KERNELS, PARTIALS
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, transcribe
 from fretline.studio import package
+from test_calibration import STRETCH, pluck, six_strings
 from test_fretline import RATE, tone, wav_bytes
 
 
@@ -156,6 +159,46 @@ class StudioTests(unittest.TestCase):
         p.keyboard.press("Escape")
         self.assertEqual(p.evaluate("notes[0].string"), 3)
         self.assertTrue(p.evaluate("worker===null"))
+
+    def test_calibration_survives_a_saved_copy_without_embedding_the_six_notes(self):
+        p = self.page
+
+        def choose(data):
+            p.locator("#localFile").set_input_files({"name": "guitar.wav", "mimeType": "audio/wav",
+                                                     "buffer": data})
+            p.wait_for_function('!importer.open || $("fileError").textContent')
+
+        p.keyboard.press("i")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "pick")
+        choose(wav_bytes(tone()))
+        self.assertIn("string", p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("song.title"), "Initial take")
+        data = wav_bytes(six_strings())
+        profile = calibrate(*read_audio(io.BytesIO(data)))
+        choose(data)
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("song.title"), "Initial take")
+        np.testing.assert_allclose(p.evaluate("studioModel.profile"), profile.stretch, rtol=1e-4)
+        with p.expect_download() as saved:
+            p.keyboard.press("Control+s")
+        copy = self.path.with_name("instrument.html")
+        saved.value.save_as(copy)
+        self.assertNotIn(base64.b64encode(data).decode()[6000:8000], copy.read_text())
+        p.goto(copy.as_uri())
+        np.testing.assert_allclose(p.evaluate("studioModel.profile"), profile.stretch, rtol=1e-4)
+        p.keyboard.press("o")
+        take = wav_bytes(np.r_[np.zeros(1600), pluck(64, STRETCH[1]), np.zeros(1600)])
+        expected = transcribe(*read_audio(io.BytesIO(take)), self.model, profile=profile)
+        self.assertTrue(expected)
+        choose(take)
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.end])"),
+                         [[n.time, n.midi, n.string, n.end] for n in expected])
+        self.assertIn("Calibrated", p.locator("#detail").text_content())
+        p.keyboard.press("i")
+        p.locator("#clearGuitar").click()
+        self.assertIsNone(p.evaluate("studioModel.profile"))
+        self.assertEqual(p.evaluate("song.title"), "guitar")
 
 
 if __name__ == "__main__":
