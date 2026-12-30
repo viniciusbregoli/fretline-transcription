@@ -346,6 +346,17 @@ class PlayerBrowserTests(unittest.TestCase):
         for key in ["x", "h", "Enter", ".", "ArrowUp", "Shift+ArrowRight"]:
             p.keyboard.press(key)
         p.locator("#noteLength").fill("0.65")
+        p.keyboard.press("Tab")
+        p.keyboard.press("z")
+        p.wait_for_function("correcting.take")
+        p.keyboard.press("p")
+        p.wait_for_function("!correcting.media.paused && correcting.media.readyState>=2")
+        window = p.evaluate("[correcting.from,correcting.until]")
+        preview = p.evaluate("""async () => {
+          const data=await (await fetch(correcting.media.src)).arrayBuffer();
+          return Array.from(new Int16Array(data,44));
+        }""")
+        self.assertFalse(p.evaluate("takeSound"))
         p.keyboard.press("Enter")
         p.keyboard.press("z")
         p.wait_for_function("takeSound && mode==='curve' && audio.readyState>=2")
@@ -366,6 +377,8 @@ class PlayerBrowserTests(unittest.TestCase):
             return 69 + 12 * np.log2(hz / 440)
 
         edited = render("move.wav")
+        start, stop = [round(t * RATE) for t in window]
+        np.testing.assert_array_equal(edited[start:stop], np.array(preview) / 32768)
         self.assertAlmostEqual(pitch(edited), 71, delta=.025)
         np.testing.assert_array_equal(edited[round(1.2 * RATE):], original[round(1.2 * RATE):])
         self.assertEqual(np.max(abs(edited[round(.12 * RATE):round(.19 * RATE)])), 0)
