@@ -38,10 +38,11 @@ kbd{border:1px solid #454d49;padding:2px 5px;border-radius:4px;color:#bac2bc;fon
 #import #fileError,#import #unsaved{color:var(--gold)}
 #import progress{width:100%;accent-color:var(--mint);display:block}
 #import .group{justify-content:flex-end;flex-wrap:wrap}
-#leadChoice{display:flex;align-items:center;gap:10px;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#leadChoice label{display:flex;align-items:center;gap:10px;margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+#leadChoice label:has(:checked){background:#1c3027;border-color:#5d8c73}
 #leadChoice span{flex:1}
 #leadChoice small{display:block;font-size:12px;line-height:1.4;color:var(--low);margin-top:3px}
-#leadMode{accent-color:var(--mint);width:17px;height:17px;margin:0;flex-shrink:0}
+#leadChoice input{accent-color:var(--mint);width:17px;height:17px;margin:0;flex-shrink:0}
 #recorder{margin:14px 0}
 #recorder .monitor{padding:15px;border:1px solid var(--line);border-radius:9px;background:#101512}
 #micState{color:var(--low);display:flex;gap:7px;align-items:center}
@@ -156,7 +157,7 @@ __PRACTICE_STYLE__
 </div>
 </div>
 <div class="row" id="parts" hidden>
-<div class="group">
+<div class="group" id="readings">
 <span class="small">Reading</span>
 <div class="segment" role="group" aria-label="Tab part">
 <button id="soloPart" title="Show solo tab (R)">Solo</button>
@@ -164,7 +165,12 @@ __PRACTICE_STYLE__
 </div>
 <kbd>R</kbd>
 </div>
+<button id="cue" hidden><span>Loop bend</span> <kbd>Y</kbd></button>
 <span id="positionScore" hidden></span>
+<div class="group" role="group" aria-label="Isolate a string in the rendered tab" id="soloStrings" hidden>
+<button id="soloBend"><span></span><kbd>4</kbd></button>
+<button id="soloHeld"><span></span><kbd>5</kbd></button>
+</div>
 <div class="group" role="group" aria-label="Other guitar" id="accompaniment">
 <button id="both" title="Play both parts (V)">Both parts</button>
 <button id="backing" title="Hear the other guitar only (4)">Backing only</button>
@@ -258,11 +264,18 @@ __PRACTICE_DIALOG__
 </div>
 </section>
 <p id="fileHint">Drop an audio file here or choose one from your device. Transcription runs in this browser. Your recording stays on this device.</p>
-<label id="leadChoice" hidden>
+<div id="leadChoice" hidden>
+<label>
 <input type="checkbox" id="leadMode">
-<span>Lead guitar<small>Follow bends and vibrato on one note at a time. Leave off for chords or ringing strings.</small></span>
+<span>Lead guitar<small>Follow bends and vibrato on one note at a time.</small></span>
 <kbd>G</kbd>
 </label>
+<label>
+<input type="checkbox" id="pairsMode">
+<span>Double stops<small>Follow a bend or vibrato while another string rings. Leave both off for chords.</small></span>
+<kbd>U</kbd>
+</label>
+</div>
 <p id="calibrationHint" hidden>Play each open string separately, from low E to high E. Let each ring for a second, then mute it before the next. Choose that recording here. Only the six measurements are kept for future imports.</p>
 <input type="file" id="localFile" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm" hidden>
 <p id="fileName"></p>
@@ -330,7 +343,12 @@ function sounding(t){
 }
 function current(t){
   if(selected>=0&&Math.abs(t-notes[selected].t)<.002)return selected;
-  return sounding(t).at(-1)??-1;
+  const active=sounding(t);
+  if(song.pairs){
+    const moving=active.find(i=>notes[i].bend)??active.find(i=>notes[i].vibrato);
+    if(moving!=null)return moving;
+  }
+  return active.at(-1)??-1;
 }
 const audio=new Audio(song.audio);
 let mode="original",mix="single",speed=1,a=0,b=duration,looping=false,animation,origin=0,scale=1;
@@ -374,7 +392,7 @@ function waveform(t){
   }
   line(x,0,x,h,"#fff",2);
 }
-let centsView=Boolean(song.lead);
+let centsView=Boolean(song.lead||song.pairs);
 function changeView(){
   centsView=!centsView;
   viewLabel();draw();
@@ -387,9 +405,12 @@ function roll(t,active){
   const {ctx,w,h,line,label,dot}=canvas("roll"), left=34;
   tabHits.length=0;
   scale=Math.max(180,(w-left)/5);
-  const span=(w-left)/scale;
-  origin=clamp(t-0.32*span,0,Math.max(0,duration-span));
-  const low=centsView?-120:bottom,high=centsView?350:topPitch;
+  const close=looping&&song.cue&&a<=song.cue.end&&b>=song.cue.time&&b-a<4.8;
+  const span=close?Math.max(1,(b-a)*1.2):(w-left)/scale;
+  scale=(w-left)/span;
+  origin=clamp(close?(a+b-span)/2:t-0.32*span,0,Math.max(0,duration-span));
+  const low=centsView?-120:close?Math.min(...song.cue.pitches)-.65:bottom;
+  const high=centsView?350:close?Math.max(...song.cue.pitches,song.cue.peak)+.65:topPitch;
   const x=s=>left+(s-origin)*scale, y=m=>18+(high-m)/(high-low)*(h*.36-18);
   const sy=s=>h*.51+(s-1)*(h*.085);
   const first=firstRinging(origin), stop=Math.min(last,latest(origin+span)+1);
@@ -397,17 +418,20 @@ function roll(t,active){
     line(left,sy(i),w,sy(i),"#424c46",0.7+i*.13);
     label(tuning[i-1],16,sy(i),dim,12);
   }
-  const stride=centsView?100:high-low>22?12:6;
+  const stride=centsView?100:close?Math.ceil((high-low)/4):high-low>22?12:6;
   for(let m=Math.ceil(low/stride)*stride;m<=high;m+=stride){
     label(centsView?m:nameOf(m),16,y(m),dim,10);
     line(left,y(m),w,y(m),"#28302b");
   }
   ctx.save();ctx.beginPath();ctx.rect(left-11,0,w-left+11,h);ctx.clip();
-  for(let sec=Math.ceil(origin);sec<=origin+span;sec++){
+  const ticks=close&&span<1.9&&w>490?5:close&&span<3?2:1;
+  for(let tick=Math.ceil(origin*ticks);tick<=(origin+span)*ticks;tick++){
+    const sec=tick/ticks;
     line(x(sec),8,x(sec),h-8,grid);label(sec+"s",x(sec)+5,h*.425,dim,10,400,"left");
   }
   for(let i=first;i<=stop;i++){
     const n=notes[i],p=x(n.t),q=x(end(i));
+    if(!centsView&&(n.midi<low||n.midi>high))continue;
     line(p,y(centsView?0:n.midi),Math.max(p,q-4),y(centsView?0:n.midi),i===active?"#7caa92":"#44594e",4);
   }
   for(let i=first;i<=stop;i++){
@@ -419,7 +443,8 @@ function roll(t,active){
       const raw=pitchAt(i,k),m=centsView?(raw-n.midi)*100:raw;
       if(raw==null||m<low||m>high){prev=null;continue}
       if(prev!=null&&Math.abs(m-prev)<(centsView?80:2.5)){
-        line(x((k-1)*hop),y(prev),x(k*hop),y(m),i===active?gold:"#cc9e65",i===active?2.2:1.45);
+        const color=close&&n.string===song.cue.strings[1]?mint:i===active?gold:"#cc9e65";
+        line(x((k-1)*hop),y(prev),x(k*hop),y(m),color,i===active?2.2:1.45);
       }
       prev=m;
     }
@@ -592,15 +617,39 @@ function changeSpeed(){
   audio.playbackRate=speed;
   $("speed").textContent=speed+"×";
 }
+function pairCue(){
+  // Both readings of a comparison need the same loop, even if one missed the bend.
+  const take=song.pairs?song:song.partner;
+  if(!take?.pairs||(song.partner&&!song.versions))return;
+  const moving=take.notes.filter(n=>n.paired&&(n.bend||n.vibrato));
+  moving.sort((a,b)=>b.bend-a.bend||b.depth-a.depth);
+  for(const n of moving){
+    const other=take.notes.filter(m=>m!==n&&m.t<=n.t+.06&&m.end>n.t+.05);
+    if(other.length!==1||other[0].string===n.string)continue;
+    const held=other[0];
+    return {time:n.t,end:n.end,strings:[n.string,held.string],pitches:[n.midi,held.midi],
+      peak:n.midi+n.bend/100,kind:n.bend?"bend":"vibrato"};
+  }
+}
+function cueBend(){
+  a=Math.max(0,song.cue.time-.1);
+  b=Math.min(duration,song.cue.end);
+  if(centsView)changeView();
+  speed=.5;
+  audio.playbackRate=speed;
+  $("speed").textContent=speed+"×";
+  setLoop(true);
+  seek(song.cue.time);
+}
 function download(file,url){
   const link=document.createElement("a");
   link.href=url;link.download=song.title+"."+file;link.click();
 }
 function tabCSV(){
   const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",
-    ...(independent?[n.end]:[]),...(song.lead?[n.depth||""]:[])].join(","));
+    ...(independent?[n.end]:[]),...(song.lead||song.pairs?[n.depth||""]:[])].join(","));
   const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"")+
-    (song.lead?",possible_vibrato_depth_cents":"");
+    (song.lead||song.pairs?",possible_vibrato_depth_cents":"");
   saveRows("csv",[header,...rows]);
 }
 function saveRows(name,rows){
@@ -653,7 +702,7 @@ function configureRecording(){
   document.title=song.title+" | Fretline";
   $("title").textContent=song.title;
   $("detail").textContent=notes.length+(notes.length===1?" note · ":" notes · ")+(song.source||"6 strings")+
-    (song.lead?" · Lead guitar":"");
+    (song.lead?" · Lead guitar":song.pairs?" · Double stops":"");
   $("duration").textContent=clock(duration);
   $("credit").hidden=!song.credit&&!bank;
   $("credit").textContent=[song.credit,bank?.credit].filter(Boolean).join(" · ");
@@ -683,10 +732,27 @@ function configureRecording(){
     if(!$("practiceOpen").hidden)commands.push(["F","Match the pitch of one note",openPractice,"practiceOpen"]);
     commands.push(["O","Open a local guitar recording",()=>openRecording(),"open"],
       ["G","Open a lead guitar recording",()=>openRecording(null,false,false,true)],
+      ["U","Open a recording with double stops",()=>openRecording(null,false,false,false,true)],
       ["N","Record a new take with a live tuner",()=>openRecording(null,false,true),"record"],
       ["I","Calibrate guitar strings for new imports",()=>openRecording(null,true),"instrument"]);
   }
-  $("parts").hidden=!song.partner;
+  song.cue=pairCue();
+  $("parts").hidden=!song.partner&&!song.cue;
+  $("readings").hidden=!song.partner;
+  $("accompaniment").hidden=!song.partner||Boolean(song.versions);
+  $("positionScore").hidden=!song.versions;
+  $("cue").hidden=!song.cue;
+  $("soloStrings").hidden=!song.cue;
+  if(song.cue){
+    $("cue").firstElementChild.textContent="Loop "+song.cue.kind;
+    commands.push(["Y","Loop the detected "+song.cue.kind+" at half speed",cueBend,"cue"]);
+    for(const [i,id] of ["soloBend","soloHeld"].entries()){
+      const string=song.cue.strings[i],name=string===1?"High E":string===6?"Low E":tuning[string-1];
+      $(id).firstElementChild.textContent=name+" alone";
+      $(id).title="Hear just the "+name+" string in the rendered tab";
+      commands.push([String(i+4),$(id).title,()=>isolate(string),id]);
+    }
+  }
   if(song.partner){
     const labels=song.versions||["Solo","Rhythm"];
     for(const [i,button] of [$("soloPart"),$("rhythmPart")].entries()){
@@ -695,8 +761,6 @@ function configureRecording(){
       button.setAttribute("aria-pressed",song.part===labels[i]);
       button.onclick=()=>{if(song.part!==labels[i])switchPart()};
     }
-    $("accompaniment").hidden=Boolean(song.versions);
-    $("positionScore").hidden=!song.versions;
     commands.push(["R","Read the "+song.partner.part.toLowerCase()+" tab",switchPart]);
     if(!song.versions)commands.push(
       ["V","Play both guitar parts",()=>selectMix("both"),"both"],
@@ -749,10 +813,10 @@ function loadRecording(data,paired=false){
   undoStack=history?.undoStack??[];
   redoStack=history?.redoStack??[];
   if(!paired){
-    a=0;b=duration;looping=false;speed=1;mode="original";mix="single";
+    a=0;b=duration;looping=false;speed=1;mode="original";mix="single";soloString=null;
     $("speed").textContent="1×";
     $("loop").setAttribute("aria-pressed","false");
-    centsView=Boolean(song.lead);
+    centsView=Boolean(song.lead||song.pairs);
   }
   configureRecording();
   refreshAudio(time,playing);
@@ -840,6 +904,7 @@ for(const id of ["wave","roll"]){
 }
 window.addEventListener("resize",draw);
 configureRecording();
+if(song.cue&&song.versions)cueBend();
 draw();
 </script>
 </body>

@@ -95,12 +95,15 @@ function importView(stage){
   $("progress").value=0;
   $(running?"cancelFile":confirm?"saveFirst":"pick").focus();
 }
-function openRecording(file,calibration=false,record=false,lead=song.lead){
+$("leadMode").onchange=()=>{if($("leadMode").checked)$("pairsMode").checked=false};
+$("pairsMode").onchange=()=>{if($("pairsMode").checked)$("leadMode").checked=false};
+function openRecording(file,calibration=false,record=false,lead=song.lead,pairs=song.pairs){
   if(importer.open||dialog.open)return;
   stopAudition();
   if(practice.open)stopPractice();
   calibrating=calibration;
   $("leadMode").checked=practice.open||Boolean(lead);
+  $("pairsMode").checked=!$("leadMode").checked&&Boolean(pairs);
   returnFocus=dialog.contains(document.activeElement)?focusBeforeDialog:document.activeElement;
   audio.pause();
   $("fileName").textContent="";
@@ -170,7 +173,8 @@ async function startImport(){
         $("status").textContent=notes.length+" notes detected. Press Space to listen.";
       }catch(error){fail(error.message)}
     };
-    worker.postMessage({samples,rate,model:studioModel,calibrate:calibrating,lead:$("leadMode").checked},[samples.buffer]);
+    worker.postMessage({samples,rate,model:studioModel,calibrate:calibrating,
+      lead:$("leadMode").checked,pairs:$("pairsMode").checked},[samples.buffer]);
   }catch(error){fail(error.message)}
 }
 

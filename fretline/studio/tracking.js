@@ -179,9 +179,10 @@ function measureMotion(note){
   segment(points);
 }
 
-function track(samples,events,lead=false,tuning=null){
-  const dominant=melody(samples,events),notes=followBends(samples,events,dominant);
-  if(lead)return trackLead(samples,notes,dominant,tuning);
+function track(samples,events,lead=false,tuning=null,pairs=false){
+  const dominant=melody(samples,events),initial=followBends(samples,events,dominant);
+  if(lead)return trackLead(samples,initial,dominant,tuning);
+  const notes=pairs?followPairs(samples,initial):initial;
   const window=new Float32Array(1280),fft=fourier(4096),taper=hann(1280);
   let next=0,active=[];
   for(let t=0;t<dominant.length;t++){
@@ -199,9 +200,21 @@ function track(samples,events,lead=false,tuning=null){
       let value=detuning(mag,n.midi);
       const distance=Math.abs(dominant[t]-n.midi);
       if(active.length===1&&distance<=4&&(distance>.5||!Number.isFinite(value)))value=dominant[t];
+      if(n.guide)value=n.guide.values[t-n.guide.start]??value;
       n.curve.push(Number.isFinite(value)?Math.round(value*1000)/1000:null);
     }
   }
-  for(const note of notes)measureMotion(note);
+  const cycles=pairs?fourier(512):null;
+  for(const note of notes){
+    measureMotion(note);
+    if(note.guide){
+      const local={midi:note.midi,curve:Array.from(note.guide.values)};
+      leadExpression(local,new Float32Array(local.curve.length).fill(1),0,cycles);
+      note.vibrato=local.vibrato;
+      note.depth=local.depth;
+      note.paired=true;
+      delete note.guide;
+    }
+  }
   return notes;
 }

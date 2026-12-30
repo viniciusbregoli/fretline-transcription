@@ -53,7 +53,7 @@ function assign(events,tuning,weight=1.25){
   let costs=new Float64Array(19);
   for(let i=0;i<events.length;){
     let stop=i+1;
-    while(stop<events.length&&events[stop].frame<=events[i].frame+1)stop++;
+    while(stop<events.length&&(events[stop].frame<=events[i].frame+1||events[stop].withPrevious))stop++;
     const {chosen,possible}=shapes(events.slice(i,stop),tuning);
     const fingers=[],previous=new Uint8Array(19),next=new Float64Array(19);
     for(let h=0;h<19;h++){
@@ -88,8 +88,9 @@ function assign(events,tuning,weight=1.25){
   }
 }
 
-function decode(logits,model,duration,mono){
+function decode(logits,model,duration,mono,pairs=false){
   const events=attacks(logits,model,duration);
+  if(pairs)pairFrames(events,logits,model.position.length*8);
   if(model.profile)applyProfile(mono,events,model.profile);
   else if(model.stringProfiles)automaticStrings(mono,events,model.stringProfiles,model.openStrings);
   assign(events,model.openStrings,model.profile||model.stringProfiles?1:1.25);

@@ -48,7 +48,7 @@ function dynamics(samples,rate,notes){
   }
 }
 
-function transcribe(samples,rate,model,progress,lead=false){
+function transcribe(samples,rate,model,progress,lead=false,pairs=false){
   progress("Reading audio",.02);
   const duration=samples.length/rate;
   if(!Number.isFinite(duration)||duration<.1)throw new Error("Choose a longer recording.");
@@ -56,13 +56,13 @@ function transcribe(samples,rate,model,progress,lead=false){
   progress("Measuring overtones",.08);
   const features=spectrum(mono,model);
   const scores=predict(features,model,f=>progress("Finding notes",.19+.6*f));
-  const notes=decode(scores,model,duration,mono);
+  const notes=decode(scores,model,duration,mono,pairs);
   progress(lead?"Following the lead guitar":"Following pitch on each string",.82);
-  const performance=notes.length||lead?track(mono,notes,lead,model.openStrings):[];
+  const performance=notes.length||lead?track(mono,notes,lead,model.openStrings,pairs):[];
   if(!performance.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
   if(lead)dynamics(samples,rate,performance);
   progress("Preparing playback",.98);
-  return {duration,hop:.01,pitch:[],peaks:envelope(samples),notes:performance,lead};
+  return {duration,hop:.01,pitch:[],peaks:envelope(samples),notes:performance,lead,pairs};
 }
 
 self.onmessage=({data})=>{
@@ -72,7 +72,8 @@ self.onmessage=({data})=>{
       self.postMessage({profile});
       return;
     }
-    const result=transcribe(data.samples,data.rate,data.model,(label,value)=>self.postMessage({label,value}),data.lead);
+    const update=(label,value)=>self.postMessage({label,value});
+    const result=transcribe(data.samples,data.rate,data.model,update,data.lead,data.pairs);
     self.postMessage({result});
   }catch(error){
     self.postMessage({error:error.message});

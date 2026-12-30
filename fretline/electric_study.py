@@ -12,14 +12,20 @@ from .spectrum import RATE
 from .techs import recording
 
 
-def comparison(root, compact, electric, piece=9, source="micamp", *, bank=None):
+def comparison(root, compact, electric, piece=9, source="micamp", *, bank=None, pairs=False):
     number = f"{piece:02d}"
     audio = recording(root, "P3", source, number, group="music")
-    versions = ("Compact", "Electric")
     # Both models receive the same waveform before opening any pickup labels.
-    estimates = [transcribe(audio, RATE, model) for model in (compact, electric)]
+    if pairs:
+        versions = ("Standard", "Double stops")
+        estimates = [transcribe(audio, RATE, electric, pairs=enabled) for enabled in (False, True)]
+    else:
+        versions = ("Compact", "Electric")
+        estimates = [transcribe(audio, RATE, model) for model in (compact, electric)]
     labels = reference(root)[number]
     title = "From the twelfth fret" if piece == 9 else f"Electric guitar · Piece {number}"
+    if pairs and piece == 11:
+        title = "Bending into unison"
     signal = "Amp" if source == "micamp" else "Direct"
     origin = f"Guitar-TECHS · P3 · Piece {number} · {signal}"
     credit = ("P3 recording resampled to 16 kHz. Positions from the MIDI pickup. "
@@ -32,6 +38,8 @@ def comparison(root, compact, electric, piece=9, source="micamp", *, bank=None):
         data.update(part=name, versions=versions, referenceName="MIDI pickup", credit=credit)
         tabs.append(data)
     first, second = tabs
+    if pairs:
+        second["pairs"] = True
     del first["audio"], first["peaks"]
     second["partner"] = first
     return second
@@ -40,7 +48,10 @@ def comparison(root, compact, electric, piece=9, source="micamp", *, bank=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--techs", type=Path, default=Path("data/techs"))
-    parser.add_argument("--compact", type=Path, default=Path("runs/neural.npz"))
+    comparison_mode = parser.add_mutually_exclusive_group()
+    comparison_mode.add_argument("--compact", type=Path, default=Path("runs/neural.npz"))
+    comparison_mode.add_argument("--double-stops", action="store_true",
+                                 help="Compare two decoders with the same electric model")
     parser.add_argument("--electric", type=Path, default=Path("runs/auto-electric.npz"))
     parser.add_argument("--piece", type=int, default=9, choices=range(1, 13))
     parser.add_argument("--source", choices=["micamp", "directinput"], default="micamp")
@@ -49,7 +60,8 @@ def main():
     args = parser.parse_args()
     electric = load_model(args.electric)
     bank = load_bank(args.samples) if args.samples else None
-    data = comparison(args.techs, load_model(args.compact), electric, args.piece, args.source, bank=bank)
+    compact = None if args.double_stops else load_model(args.compact)
+    data = comparison(args.techs, compact, electric, args.piece, args.source, bank=bank, pairs=args.double_stops)
     document = player.document(data, electric, bank=bank)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("x") as output:

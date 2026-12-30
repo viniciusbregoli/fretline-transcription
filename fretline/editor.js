@@ -101,7 +101,12 @@ function applyPosition(changes,undo=false){
     note.fret=note.midi-openStrings[note.string-1];
   }
   if(independent)song.midi=expressiveMidi(song);
-  if(useSamples)clearRenderedTab();
+  if(song.pairs&&song.cue){
+    const index=song.cue.strings.indexOf(soloString);
+    configureRecording();
+    if(index>=0)soloString=song.cue?.strings[index]??null;
+  }
+  if(useSamples||soloString||song.cue)clearRenderedTab();
   shown=-1;
   updateEdits();
   draw();

@@ -1,5 +1,5 @@
 const bank=JSON.parse($("soundbank").textContent);
-let useSamples=Boolean(bank),plucks=null,previewNote=null;
+let useSamples=Boolean(bank),plucks=null,previewNote=null,soloString=null;
 
 function electricNote(samples,rate,start,stop,index,expressive){
   if(!plucks)plucks=new Int16Array(Uint8Array.from(atob(bank.waves),c=>c.charCodeAt(0)).buffer);
@@ -48,11 +48,12 @@ function followLevel(samples,rate,start,stop,levels){
 }
 
 // The two takes share a pluck envelope so only intonation changes.
-function synthesize(expressive,only=null){
+function synthesize(expressive,only=null,string=null){
   const from=only===null?0:notes[only].t,until=only===null?duration:end(only);
   const rate=22050, count=Math.ceil((until-from)*rate),samples=new Float32Array(count);
   notes.forEach((n,i)=>{
     if(only!==null&&only!==i)return;
+    if(string!==null&&n.string!==string)return;
     const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((end(i)-from)*rate));
     if(useSamples){
       electricNote(samples,rate,start,stop,i,expressive);
@@ -81,7 +82,8 @@ function synthesize(expressive,only=null){
 function soundLabels(){
   $("electric").firstElementChild.textContent=useSamples?"Electric":"Synth";
   $("electric").setAttribute("aria-pressed",useSamples);
-  $("saveWave").firstElementChild.textContent=mode==="tab"?"Tab WAV":"Tab + pitch WAV";
+  $("saveWave").firstElementChild.textContent=soloString?"String "+soloString+" WAV":
+    mode==="tab"?"Tab WAV":"Tab + pitch WAV";
   $("pluck").disabled=!useSamples;
 }
 
@@ -127,8 +129,8 @@ window.addEventListener("pagehide",stopAudition);
 
 function renderWave(){
   const credit=[song.credit||song.source,useSamples||song.credit?bank.credit:""].filter(Boolean).join(" · ");
-  const url=URL.createObjectURL(playbackWave(synthesize(mode!=="tab"),true,credit));
-  download(mode==="tab"?"tab.wav":"expressive.wav",url);
+  const url=URL.createObjectURL(playbackWave(synthesize(mode!=="tab",null,soloString),true,credit));
+  download(soloString?"string-"+soloString+".wav":mode==="tab"?"tab.wav":"expressive.wav",url);
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
@@ -187,9 +189,9 @@ function together(target,other){
 function playbackSource(){
   if(mix==="other")return song.partner.audio;
   if(mode==="original"&&mix==="single")return song.audio;
-  const key=mode+mix;
+  const key=mode+mix+(soloString??"");
   if(!sources.has(key)){
-    const active=mode==="original"?exampleWave(song.audio):synthesize(mode==="curve");
+    const active=mode==="original"?exampleWave(song.audio):synthesize(mode==="curve",null,soloString);
     const rendered=mix==="both"?together(active,exampleWave(song.partner.audio)):active;
     sources.set(key,URL.createObjectURL(playbackWave(rendered)));
   }
@@ -206,12 +208,23 @@ function refreshAudio(time,playing){
   for(const id of ["original","tab","curve"])$(id).setAttribute("aria-pressed",mode===id&&mix!=="other");
   $("both").setAttribute("aria-pressed",mix==="both");
   $("backing").setAttribute("aria-pressed",mix==="other");
+  if(song.cue){
+    $("soloBend").setAttribute("aria-pressed",soloString===song.cue.strings[0]);
+    $("soloHeld").setAttribute("aria-pressed",soloString===song.cue.strings[1]);
+  }
   if(playing)play();
   draw();
 }
 
+function isolate(string){
+  soloString=soloString===string?null:string;
+  mode="curve";
+  refreshAudio(audio.currentTime,!audio.paused);
+}
+
 function selectMode(id){
-  if(mode===id&&mix!=="other")return;
+  if(mode===id&&mix!=="other"&&!soloString)return;
+  soloString=null;
   mode=id;
   if(mix==="other")mix="single";
   refreshAudio(audio.currentTime,!audio.paused);

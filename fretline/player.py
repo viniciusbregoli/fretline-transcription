@@ -13,7 +13,7 @@ import numpy as np
 from .audio import read_audio
 from .benchmark import annotations
 from .curves import melody, string_pitch
-from .lead import LeadNote
+from .lead import LeadNote, vibrato as cycles
 from .midi import performance
 from .motion import motion
 from .phrase import decode, load_model
@@ -50,6 +50,17 @@ def dynamics(samples, rate, notes):
         note["velocity"] = max(1, int(112 * np.sqrt(values[:12].max(initial=0) / 1000) + 0.5))
 
 
+def articulation(note, curve, hop):
+    cents = [100 * (m - note.midi) if m is not None else np.nan for m in curve[2:-1]]
+    bend, vibrato = motion(cents, hop)
+    guide = getattr(note, "guide", None)
+    if guide:
+        local = (np.asarray(guide.values[2:-1]) - note.midi) * 100
+        vibrato, depth = cycles(local, np.ones(len(local), dtype=bool))
+        return dict(bend=bend, vibrato=vibrato, depth=depth, paired=True)
+    return dict(bend=bend, vibrato=vibrato)
+
+
 def analyze(samples, rate, notes):
     independent = isinstance(notes[0], TimedNote)
     lead = isinstance(notes[0], LeadNote)
@@ -76,9 +87,7 @@ def analyze(samples, rate, notes):
         else:
             end = round(notes[i + 1].time / hop) if i + 1 < len(notes) else len(pitch)
             curve = pitch[start:end]
-        cents = [100 * (m - n.midi) if m is not None else np.nan for m in curve[2:-1]]
-        bend, vibrato = motion(cents, hop)
-        note = dict(t=n.time, midi=n.midi, string=n.string, fret=n.fret, bend=bend, vibrato=vibrato)
+        note = dict(t=n.time, midi=n.midi, string=n.string, fret=n.fret, **articulation(n, curve, hop))
         if independent:
             note.update(end=n.end, curve=curve)
         attacks.append(note)
@@ -151,14 +160,16 @@ def main():
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
     parser.add_argument("--samples", type=Path, help="Embed an electric guitar from fretline.samples")
     parser.add_argument("--studio", action="store_true", help="Embed the neural model and local file importer")
-    parser.add_argument("--lead", action="store_true", help="Follow one guitar voice on the solo or input WAV")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lead", action="store_true", help="Follow one guitar voice on the solo or input WAV")
+    mode.add_argument("--double-stops", action="store_true", help="Follow bends over a ringing string")
     parser.add_argument("--comp", action="store_true", help="Use the GuitarSet rhythm recording")
     parser.add_argument("--output", type=Path, default=Path("runs/player.html"))
     parser.add_argument("--title")
     args = parser.parse_args()
-    if (args.studio or args.lead) and args.model:
-        parser.error("--studio and --lead require a neural model")
-    if (args.studio or args.lead) and not args.neural_model:
+    if (args.studio or args.lead or args.double_stops) and args.model:
+        parser.error("The studio, lead and double stop modes require a neural model")
+    if (args.studio or args.lead or args.double_stops) and not args.neural_model:
         args.neural_model = Path("runs/neural.npz")
     if args.comp and args.lead and not args.studio:
         parser.error("--lead only applies to the solo part in a GuitarSet recording")
@@ -173,7 +184,10 @@ def main():
 
         model = network.load_model(args.neural_model)
         profile = calibrate.Profile.load(args.profile) if args.profile else None
-        transcribe = partial(lead.transcribe if args.lead else polyphony.transcribe, profile=profile)
+        if args.lead:
+            transcribe = partial(lead.transcribe, profile=profile)
+        else:
+            transcribe = partial(polyphony.transcribe, profile=profile, pairs=args.double_stops)
     else:
         model = load_model(args.model or Path("runs/phrase.npz"))
         transcribe = decode
@@ -192,7 +206,7 @@ def main():
             elif getattr(model, "string_profiles", None) is not None:
                 source += " · Estimated strings"
             data = recording_data(samples, rate, notes, title, reference, source)
-            data["part"] = label
+            data.update(part=label, pairs=args.double_stops)
             return data
 
         data = take("comp" if args.comp else "solo")
@@ -201,6 +215,7 @@ def main():
     else:
         samples, rate = read_audio(str(args.wav))
         data = recording_data(samples, rate, transcribe(samples, rate, model), title)
+        data["pairs"] = args.double_stops
     bank = None
     if args.samples:
         from .samples import load_bank

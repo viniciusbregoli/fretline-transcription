@@ -226,12 +226,13 @@ $("micSave").onclick=()=>{
 };
 importer.addEventListener("keydown",event=>{
   if(event.metaKey||event.ctrlKey||event.altKey||event.target===$("micPreview"))return;
-  if(event.key.toLowerCase()==="g"&&!$("leadChoice").hidden){
+  const mode=({g:"leadMode",u:"pairsMode"})[event.key.toLowerCase()];
+  if(mode&&!$("leadChoice").hidden){
     event.preventDefault();
-    if(!event.repeat)$("leadMode").click();
+    if(!event.repeat)$(mode).click();
     return;
   }
-  if(event.target===$("leadMode")&&event.key===" ")return;
+  if($("leadChoice").contains(event.target)&&event.key===" ")return;
   const button=({" ":capture?"micStop":"micStart",w:"micSave",n:takeFile?"micRetry":"micOpen",t:"micUse"})[event.key.toLowerCase()];
   if(!button||!$(button).offsetWidth)return;
   event.preventDefault();
