@@ -2,8 +2,9 @@
 
 import argparse
 from pathlib import Path
+from zipfile import ZipFile
 
-from . import electric_study, player, polyphony, study
+from . import electric_study, player, polyphony, string_study, study
 from .network import load_model
 from .samples import load_bank
 from .studio import package
@@ -41,6 +42,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--techs", type=Path, default=Path("data/techs"))
+    parser.add_argument("--egipt", type=Path, help="Include the two-note study from EG-IPT.zip")
     parser.add_argument("--compact", type=Path, default=Path("runs/neural.npz"))
     parser.add_argument("--electric", type=Path, default=Path("runs/auto-electric.npz"))
     parser.add_argument("--acoustic", type=Path, default=Path("runs/auto-acoustic.npz"))
@@ -52,6 +54,9 @@ def main():
     electric, acoustic = load_model(args.electric), load_model(args.acoustic)
     bank = load_bank(args.samples)
     pieces = studies(args.data, args.techs, load_model(args.compact), acoustic, electric, bank)
+    if args.egipt:
+        with ZipFile(args.egipt) as archive:
+            pieces.append(("strings", string_study.study(archive, electric)))
     html = document(pieces, electric, acoustic, bank)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x") as output:

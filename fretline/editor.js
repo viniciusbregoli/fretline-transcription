@@ -59,7 +59,8 @@ function updateEdits(){
     if(song.versions){
       const matched=song.reference.filter(Boolean).length;
       const agree=notes.filter((n,i)=>song.reference[i]?.string===n.string).length;
-      $("positionScore").textContent="Same string as pickup on "+agree+" of "+matched+" pitch matches";
+      const source=song.referenceName||"pickup";
+      $("positionScore").textContent="Same string as "+source+" on "+agree+" of "+matched+" pitch matches";
     }
   }
 }
