@@ -9,6 +9,7 @@ import numpy as np
 
 from fretline import idmt_benchmark as idmt
 from fretline.fingering import OPEN
+from fretline.lead import LeadNote
 from fretline.polyphony import TimedNote
 from fretline.spectrum import RATE
 
@@ -61,6 +62,24 @@ class IDMTTests(unittest.TestCase):
         self.assertEqual(stats["short_bend_matches"], 1)
         self.assertEqual(stats["slide_as_bend"], 1)
         self.assertEqual(stats["bend_matches"], 1)
+
+    def test_slide_interval_and_sounding_destination_are_independent(self):
+        def slide(time):
+            distance = "<modulationFrequencyRange>-200</modulationFrequencyRange>"
+            return event(62, 4, 7, time, "SL").replace("</event>", distance + "</event>")
+
+        truth = idmt.annotations(xml(slide(0), slide(1), slide(2)))
+        self.assertEqual(truth[0].slide_cents, -200)
+        notes = [LeadNote(0, 62, 3, .2, (62,) * 20, 0, 0, 0, -2),
+                 LeadNote(1, 62, 2, 1.4, (62,) * 20 + (60,) * 20, 0, 0, 0, 2)]
+        stats = idmt.counts(truth, notes, [dict(slide=n.slide) for n in notes])
+        self.assertEqual(stats["slide_matches"], 2)
+        self.assertEqual(stats["slide_tabs"], 1)
+        self.assertEqual(stats["slide_distances"], 1)
+        self.assertEqual(stats["slide_frames"], 120)
+        self.assertEqual(stats["slide_voiced"], 60)
+        self.assertEqual(stats["slide_landed"], 1)
+        self.assertAlmostEqual(idmt.report(stats)["slide_f1"], .8)
 
     @unittest.skipUnless(find_spec("scipy"), "Requires SciPy")
     def test_16_and_24_bit_recordings_keep_their_level(self):
