@@ -13,8 +13,7 @@ from .audio import best_string, detect, features, fit, lowest, predict, read_aud
 from .fingering import ACOUSTIC_WEIGHT, Note, assign_frets
 
 
-def annotations(data):
-    notes = []
+def note_events(data):
     for track in data["annotations"]:
         if track["namespace"] != "note_midi":
             continue
@@ -23,14 +22,17 @@ def annotations(data):
         for event in track["data"]:
             note = Note(event["time"], round(event["value"]), string)
             if 1 <= string <= 6 and 0 <= note.fret <= 22:
-                notes.append(note)
-    return sorted(notes, key=lambda n: n.time)
+                yield note, event
 
 
-def recordings(root, players, parse=annotations):
+def annotations(data):
+    return sorted((note for note, _ in note_events(data)), key=lambda n: n.time)
+
+
+def recordings(root, players, parse=annotations, *, part="solo"):
     with ZipFile(root / "annotation.zip") as labels, ZipFile(root / "audio_mono-mic.zip") as audio:
         for name in sorted(labels.namelist()):
-            if not name.endswith("_solo.jams") or name[:2] not in players:
+            if not name.endswith(f"_{part}.jams") or name[:2] not in players:
                 continue
             truth = parse(json.loads(labels.read(name)))
             wav = io.BytesIO(audio.read(name.replace(".jams", "_mic.wav")))
@@ -51,23 +53,24 @@ def train(root):
     return fit(rows, strings), pitch_only
 
 
-def matches(truth, estimates, *, tab=False):
+def matching_pairs(truth, estimates, *, tab=False):
     """Match earliest eligible onsets one to one in each pitch or tab group."""
     def key(note):
         return (note.midi, note.string) if tab else note.midi
 
     remaining = defaultdict(deque)
     for note in truth:
-        remaining[key(note)].append(note.time)
-    hits = 0
+        remaining[key(note)].append(note)
     for note in estimates:
         queue = remaining[key(note)]
-        while queue and queue[0] < note.time - 0.050 - 1e-9:
+        while queue and queue[0].time < note.time - 0.050 - 1e-9:
             queue.popleft()
-        if queue and queue[0] <= note.time + 0.050 + 1e-9:
-            hits += 1
-            queue.popleft()
-    return hits
+        if queue and queue[0].time <= note.time + 0.050 + 1e-9:
+            yield queue.popleft(), note
+
+
+def matches(truth, estimates, *, tab=False):
+    return sum(1 for _ in matching_pairs(truth, estimates, tab=tab))
 
 
 def evaluate(root, player, weights, pitch_only, acoustic_weight=ACOUSTIC_WEIGHT, *, suppress_retriggers=False):
