@@ -97,6 +97,7 @@ function importView(stage){
 }
 function openRecording(file,calibration=false,record=false,lead=song.lead){
   if(importer.open||dialog.open)return;
+  stopAudition();
   if(practice.open)stopPractice();
   calibrating=calibration;
   $("leadMode").checked=practice.open||Boolean(lead);

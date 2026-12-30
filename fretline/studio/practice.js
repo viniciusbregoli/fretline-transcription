@@ -47,6 +47,7 @@ function practiceActions(){
 
 function openPractice(){
   if(practice.open||importer.open)return;
+  stopAudition();
   audio.pause();
   const indices=[];
   notes.forEach((n,i)=>{if(hasTarget(n))indices.push(i)});

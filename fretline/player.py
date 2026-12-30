@@ -90,7 +90,7 @@ def recording_data(samples, rate, notes, title, reference=None, source=None):
     return data
 
 
-def document(data, model=None):
+def document(data, model=None, *, bank=None):
     from .studio import embed
 
     template = Path(__file__).with_name("player.html").read_text()
@@ -98,7 +98,8 @@ def document(data, model=None):
     template = template.replace("__PLAYBACK__", Path(__file__).with_name("playback.js").read_text())
     template = template.replace("__FINGERING_EDITOR__", Path(__file__).with_name("editor.js").read_text())
     template = template.replace("__MIDI_WRITER__", Path(__file__).with_name("midi.js").read_text())
-    return template.replace("__RECORDING__", json.dumps(data, allow_nan=False).replace("<", "\\u003c"))
+    template = template.replace("__SOUNDBANK__", json.dumps(bank, allow_nan=False).replace("<", "\\u003c"))
+    return template.replace("__RECORDING__", json.dumps(data, allow_nan=False).replace("<", "\\u003c"), 1)
 
 
 def render(samples, rate, notes, title, reference=None, source=None):
@@ -124,6 +125,7 @@ def main():
     models.add_argument("--model", type=Path, help="Phrase model (default runs/phrase.npz)")
     models.add_argument("--neural-model", type=Path, help="Include simultaneous notes and per-string pitch")
     parser.add_argument("--profile", type=Path, help="Use a string profile from fretline.calibrate")
+    parser.add_argument("--samples", type=Path, help="Embed an electric guitar from fretline.samples")
     parser.add_argument("--studio", action="store_true", help="Embed the neural model and local file importer")
     parser.add_argument("--lead", action="store_true", help="Follow one guitar voice on the solo or input WAV")
     parser.add_argument("--comp", action="store_true", help="Use the GuitarSet rhythm recording")
@@ -173,7 +175,12 @@ def main():
     else:
         samples, rate = read_audio(str(args.wav))
         data = recording_data(samples, rate, transcribe(samples, rate, model), title)
-    html = document(data, model if args.studio else None)
+    bank = None
+    if args.samples:
+        from .samples import load_bank
+
+        bank = load_bank(args.samples)
+    html = document(data, model if args.studio else None, bank=bank)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("x") as output:
         output.write(html)

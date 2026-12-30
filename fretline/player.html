@@ -112,6 +112,9 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 #search{background:#0d110e;border:1px solid var(--line);border-radius:6px;display:block;padding:12px;width:100%;margin:12px 0}
 #status{color:var(--gold)}
 #credit{color:var(--low);font-size:11px;line-height:1.5;margin:14px 0 0;overflow-wrap:anywhere}
+#tone{flex-wrap:wrap;gap:6px;margin-bottom:14px}
+#tone button{font-size:12px;min-height:30px;padding:5px 9px}
+#tone button[aria-pressed=true]{background:#1c2821;color:var(--mint);border-color:#415f4e}
 __PRACTICE_STYLE__
 @media(min-width:760px) and (max-height:900px){
  main{padding:14px 24px}.track{margin:8px 0}h1{font-size:30px;margin:4px 0}
@@ -206,6 +209,12 @@ __PRACTICE_STYLE__
 <span id="difference"></span><button id="jump">Next difference <kbd>D</kbd></button>
 </div>
 <div id="markers"></div>
+<div class="group" id="tone" hidden>
+<span class="small">Tab sound</span>
+<button id="electric"><span>Electric</span> <kbd>Q</kbd></button>
+<button id="pluck">Hear position <kbd>H</kbd></button>
+<button id="saveWave"><span>Tab + pitch WAV</span> <kbd>W</kbd></button>
+</div>
 <div role="status" id="status"></div>
 <footer class="row">
 <span id="standard">Estimated notes · Standard tuning</span>
@@ -273,6 +282,7 @@ __PRACTICE_DIALOG__
 <script id="recording">
 const song=__RECORDING__;
 </script>
+<script type="application/json" id="soundbank">__SOUNDBANK__</script>
 <script>
 "use strict";
 // Capture the original controls before adding markers or binding this recording.
@@ -527,6 +537,7 @@ function tick(){
   draw();animation=requestAnimationFrame(tick);
 }
 function seek(t,index=-1){
+  stopAudition();
   selected=index;
   if(looping&&(t<a||t>b))setLoop(false);
   audio.currentTime=clamp(t,0,duration);
@@ -537,6 +548,7 @@ function selectNote(i){
   seek(notes[i].t,i);
 }
 function play(){
+  stopAudition();
   if(editing)setEditing(false);
   if(looping&&(audio.currentTime<a||audio.currentTime>=b))seek(a);
   if(audio.ended)seek(looping?a:0);
@@ -625,6 +637,7 @@ const commands=[
   ["ArrowRight","Forward one second",()=>seek(audio.currentTime+1)],
   ["Home","Go to beginning",()=>seek(0)],["End","Go to end",()=>seek(duration)],
   ["Esc","Exit editing or clear loop",()=>{
+    stopAudition();
     if(editing){setEditing(false);return}
     audio.pause();a=0;b=duration;setLoop(false);
   }]
@@ -638,8 +651,8 @@ function configureRecording(){
   $("detail").textContent=notes.length+(notes.length===1?" note · ":" notes · ")+(song.source||"6 strings")+
     (song.lead?" · Lead guitar":"");
   $("duration").textContent=clock(duration);
-  $("credit").hidden=!song.credit;
-  $("credit").textContent=song.credit||"";
+  $("credit").hidden=!song.credit&&!bank;
+  $("credit").textContent=[song.credit,bank?.credit].filter(Boolean).join(" · ");
   $("status").textContent="";
   loudest=Math.max(...song.peaks)||1;
   bottom=notes.reduce((min,n)=>Math.min(min,n.midi),86)-2;
@@ -648,6 +661,13 @@ function configureRecording(){
   for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
 
   commands.length=baseCommands;
+  $("tone").hidden=!bank;
+  if(bank){
+    soundLabels();
+    commands.push(["Q","Switch tab sound between electric and synth",switchSound,"electric"],
+      ["H","Hear the selected position",audition,"pluck"],
+      ["W","Export the rendered tab as WAV",renderWave,"saveWave"]);
+  }
   $("savePitch").hidden=!independent;
   if(independent)commands.push(["C","Export pitch curves by string",pitchCSV,"savePitch"]);
   $("open").hidden=!canImport;
@@ -701,6 +721,7 @@ function configureRecording(){
 }
 
 function loadRecording(data,paired=false){
+  stopAudition();
   const time=paired?audio.currentTime:0,playing=paired&&!audio.paused;
   audio.pause();
   if(editing)setEditing(false);

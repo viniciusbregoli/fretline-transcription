@@ -96,6 +96,7 @@ function applyPosition(changes,undo=false){
     note.fret=note.midi-openStrings[note.string-1];
   }
   if(independent)song.midi=expressiveMidi(song);
+  if(useSamples)clearRenderedTab();
   shown=-1;
   updateEdits();
   draw();

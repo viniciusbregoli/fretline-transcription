@@ -1,10 +1,50 @@
-// Both synthetic takes use the same pluck envelope so only intonation changes.
+const bank=JSON.parse($("soundbank").textContent);
+let useSamples=Boolean(bank),plucks=null,previewNote=null;
+
+function electricNote(samples,rate,start,stop,index,expressive){
+  if(!plucks)plucks=new Int16Array(Uint8Array.from(atob(bank.waves),c=>c.charCodeAt(0)).buffer);
+  const n=notes[index],{attack,period}=bank;
+  const base=((6-n.string)*bank.frets+n.fret)*(attack+period);
+  const first=Math.round(n.t/hop),stride=bank.rate/rate;
+  const cycleStep=period*hz(n.midi)/bank.rate;
+  const decay=1.4/Math.max(.7,(stop-start)/rate-attack/bank.rate);
+  let position=0,ratio=1;
+  // Interpolate playback speed between consecutive pitch measurements. The
+  // integrated position keeps the phase continuous during a bend or release.
+  for(let frame=0,k=start;k<stop;frame++){
+    const until=Math.min(stop,start+Math.round((frame+1)*hop*rate));
+    let next=ratio;
+    if(expressive){
+      const pitch=pitchAt(index,first+frame+1);
+      if(pitch!=null&&Math.abs(pitch-n.midi)<=4)next=2**((pitch-n.midi)/12);
+    }
+    const change=(next-ratio)/(until-k);
+    for(;k<until;k++){
+      let at=position,gain=Math.min(1,(stop-k)*75/rate);
+      if(position>=attack){
+        at=attack+(position-attack)*cycleStep%period;
+        gain*=Math.exp(-decay*(position-attack)/bank.rate);
+      }
+      const left=Math.floor(at),fraction=at-left;
+      const right=left+1===attack+period?attack:left+1;
+      samples[k]+=gain*((1-fraction)*plucks[base+left]+fraction*plucks[base+right])/32768;
+      position+=stride*ratio;
+      ratio+=change;
+    }
+  }
+}
+
+// The two takes share a pluck envelope so only intonation changes.
 function synthesize(expressive,only=null){
   const from=only===null?0:notes[only].t,until=only===null?duration:end(only);
   const rate=22050, count=Math.ceil((until-from)*rate),samples=new Float32Array(count);
   notes.forEach((n,i)=>{
     if(only!==null&&only!==i)return;
     const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((end(i)-from)*rate));
+    if(useSamples){
+      electricNote(samples,rate,start,stop,i,expressive);
+      return;
+    }
     // Long releases and vibrato need to remain audible in both listening modes.
     const decay=Math.min(2.9,3.2/Math.max(.01,end(i)-n.t));
     let phase=0,f=hz(n.midi);
@@ -23,13 +63,75 @@ function synthesize(expressive,only=null){
   return {samples,rate};
 }
 
-function playbackWave({samples,rate},normalize=true){
-  const buffer=new ArrayBuffer(44+2*samples.length),view=new DataView(buffer);
+function soundLabels(){
+  $("electric").firstElementChild.textContent=useSamples?"Electric":"Synth";
+  $("electric").setAttribute("aria-pressed",useSamples);
+  $("saveWave").firstElementChild.textContent=mode==="tab"?"Tab WAV":"Tab + pitch WAV";
+  $("pluck").disabled=!useSamples;
+}
+
+function clearRenderedTab(){
+  stopAudition();
+  const time=audio.currentTime,playing=!audio.paused;
+  for(const [key,url] of sources){
+    if(key.startsWith("original"))continue;
+    URL.revokeObjectURL(url);
+    sources.delete(key);
+  }
+  if(mode!=="original"&&mix!=="other")refreshAudio(time,playing);
+}
+
+function switchSound(){
+  useSamples=!useSamples;
+  soundLabels();
+  clearRenderedTab();
+}
+
+function stopAudition(){
+  if(!previewNote)return;
+  previewNote.pause();
+  URL.revokeObjectURL(previewNote.src);
+  previewNote=null;
+  $("pluck").setAttribute("aria-pressed","false");
+}
+
+function audition(){
+  if(!useSamples)return;
+  audio.pause();
+  stopAudition();
+  let i=current(audio.currentTime);
+  if(i<0)i=clamp(latest(audio.currentTime)+1,0,last);
+  const rate=22050,samples=new Float32Array(Math.round(.9*rate));
+  electricNote(samples,rate,0,samples.length,i,false);
+  const sound=previewNote=new Audio(URL.createObjectURL(playbackWave({samples,rate})));
+  $("pluck").setAttribute("aria-pressed","true");
+  sound.onended=()=>{if(sound===previewNote)stopAudition()};
+  sound.play().catch(()=>{if(sound===previewNote)stopAudition()});
+}
+window.addEventListener("pagehide",stopAudition);
+
+function renderWave(){
+  const credit=[song.credit,useSamples?bank.credit:""].filter(Boolean).join(" · ");
+  const url=URL.createObjectURL(playbackWave(synthesize(mode!=="tab"),true,credit));
+  download(mode==="tab"?"tab.wav":"expressive.wav",url);
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+function playbackWave({samples,rate},normalize=true,credit=""){
+  const note=credit?new TextEncoder().encode(credit):null;
+  const length=2*samples.length,extra=note?20+2*Math.ceil((note.length+1)/2):0;
+  const buffer=new ArrayBuffer(44+length+extra),view=new DataView(buffer);
   function text(at,s){for(let i=0;i<s.length;i++)view.setUint8(at+i,s.charCodeAt(i))}
   function u32(at,n){view.setUint32(at,n,true)}
   function u16(at,n){view.setUint16(at,n,true)}
-  text(0,"RIFF");u32(4,36+2*samples.length);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,1);
-  u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);text(36,"data");u32(40,2*samples.length);
+  text(0,"RIFF");u32(4,buffer.byteLength-8);text(8,"WAVEfmt ");u32(16,16);u16(20,1);u16(22,1);
+  u32(24,rate);u32(28,2*rate);u16(32,2);u16(34,16);text(36,"data");u32(40,length);
+  if(note){
+    // Keep sample credits with the rendered audio even outside the player.
+    const offset=44+length;
+    text(offset,"LIST");u32(offset+4,extra-8);text(offset+8,"INFOICMT");u32(offset+16,note.length+1);
+    new Uint8Array(buffer,offset+20).set(note);
+  }
   let gain=32768;
   if(normalize){
     let peak=1e-5;
@@ -80,6 +182,8 @@ function playbackSource(){
 }
 
 function refreshAudio(time,playing){
+  stopAudition();
+  if(bank)soundLabels();
   audio.pause();
   audio.src=playbackSource();
   audio.playbackRate=speed;
