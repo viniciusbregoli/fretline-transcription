@@ -24,6 +24,8 @@ In a paired GuitarSet studio, `--lead` applies to the solo only. The browser and
 
 The network proposes attacks and strings. Simultaneous proposals compete for a single voice based on the first voiced frames. A sharp rise in energy followed by stable pitch can restore a missed note. The hand-position search assigns strings for these additions. A repeated attack at the original note during a bend can be discarded if the waveform remains periodic through the boundary and the pitch moves continuously.
 
+A higher proposal sometimes falls in the middle of a bend. For example, in the P1 amp recording at 245.68 seconds, one of our models heard another attack 300 ms into the rise. With lead tracking the whole note starts at C#4 and rises by about 219 cents. The tracker tests how quickly the pitch rises and how often the rise accelerates. A series of quick steps can indicate separate frets. It compares samples one local period apart in overlapping 20 ms windows and requires the first note’s trace to reach past the proposed pick. A sharp waveform change keeps the two attacks separate. A very smooth slide can still look like a bend.
+
 The tracker follows the fundamental every 10 ms. It can bridge gaps of up to five missing frames between compatible measurements and follow a fading note when the octave briefly dominates. It stops at a fresh pick, a sustained loss of periodicity or a departure beyond four semitones. Once a note is quiet enough, its trace can continue without contributing motion labels.
 
 For a bend candidate the pitch has to rise through intermediate pitches and stay near the top for at least six of ten frames. The oscillation test removes local drift, checks spectral concentration, then checks for agreement a cycle apart and reversal half a cycle apart. It repeats at slower time scales if needed. Depth comes from the original contour after removing a linear trend.
@@ -46,6 +48,25 @@ The command generates 128 isolated three-second plucks. Eight pitches cross eigh
 | Frames within 10 cents out of 37,120 | 36,800 | 37,120 |
 
 A match needs the correct starting pitch within 50 ms of the pluck. One marker of each type can match each exercise. The first and last 50 ms are omitted from curve scoring. Missing and multiply sounding frames count as misses. Lead bend heights averaged 0.98 cents absolute error. Changing the neural fit can change the results.
+
+### A proposed attack in the middle of a bend
+
+These tests supply two candidate attacks directly to the lead tracker. They isolate its decision to merge the higher note. No trained weights are needed.
+
+```sh
+uv run --no-project --python 3.12 --with numpy python -m fretline.expression_benchmark --boundaries
+uv run --no-project --python 3.12 --with numpy python -m fretline.expression_benchmark --boundaries shifted
+```
+
+| Trial | Complete bends | Other changes joined |
+| --- | ---: | ---: |
+| Proposal at the center of the rise | 144 of 144 | 0 of 576 |
+| Proposal shifted by up to 20 ms | 180 of 180 | 0 of 720 |
+| Shifted with noise and three reflections | 179 of 180 | 0 of 720 |
+
+Each rise spans one to three semitones. The first set uses eight starting pitches, three rise times and two distortion settings. The other sets vary pitch and rise time with a separate random seed. A complete bend keeps the original pitch as one note, covers at least 1.1 seconds of the 1.2-second pluck and comes within 10 cents of the intended height. Controls use stepped slides, abrupt pitch changes, fresh picks and overlapping tones. A rejected merge only means the detector kept the boundary. Either note can still be lost in later tracking.
+
+On 150 GuitarSet solos, enabling this rule left the lead results unchanged. We used the temporal models excluding each player for 00 through 03 and a two-network development fit for 04. The exercises and these recordings informed the rule. Player 05 stays reserved.
 
 ## Electric guitar recordings
 
