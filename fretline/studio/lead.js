@@ -67,7 +67,7 @@ function leadTrace(pitch,level,event,tuning){
   const initial=quantile(early.slice(0,4),.5),late=pitch.slice(6,12).filter(Number.isFinite);
   if(string&&midi>tuning[string-1]&&midi-initial>.65&&midi-initial<1.45&&
      late.length&&quantile(late,.5)>initial+.45)midi--;
-  let peak=Math.max(...level.subarray(0,10)),last=first;
+  let peak=Math.max(...level.subarray(0,10)),last=first,highest=pitch[first];
   const curve=Array(first).fill(null);
   curve.push(pitch[first]);
   for(let j=first+1;j<pitch.length;j++){
@@ -76,8 +76,11 @@ function leadTrace(pitch,level,event,tuning){
     let p=pitch[j];
     if(!Number.isFinite(p)||level[j]<peak*.004)continue;
     if(Math.abs(p-12-curve[last])<.27&&level[j]<peak*.6)p-=12;
-    if(Math.abs(p-midi)>4||Math.abs(p-curve[last])>.35+.105*gap)continue;
+    const returning=highest>=midi+1.3&&p>=midi-.25&&p<curve[last]&&curve[last]>=midi+.5;
+    const jump=(returning?.65:.35)+.105*gap;
+    if(Math.abs(p-midi)>4||Math.abs(p-curve[last])>jump)continue;
     peak=Math.max(peak,level[j]);
+    highest=Math.max(highest,p);
     for(let k=1;k<gap;k++)curve.push(curve[last]+(p-curve[last])*k/gap);
     curve.push(p);
     last=j;

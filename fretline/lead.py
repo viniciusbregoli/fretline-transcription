@@ -74,6 +74,7 @@ def trace(pitch, level, midi, string):
     peak = level[:10].max()
     curve = np.full(len(pitch), np.nan)
     curve[first] = pitch[first]
+    highest = curve[first]
     for j in range(first + 1, len(pitch)):
         gap = j - last
         if gap > 6:
@@ -84,9 +85,14 @@ def trace(pitch, level, midi, string):
         # During decay the second harmonic can outlive the fundamental.
         if abs(point - 12 - curve[last]) < 0.27 and level[j] < peak * 0.6:
             point -= 12
-        if abs(point - midi) > 4 or abs(point - curve[last]) > 0.35 + 0.105 * gap:
+        # Let a stretched string snap back faster than it rose. Only relax
+        # continuity on the way down to the picked pitch after a wide bend.
+        returning = highest >= midi + 1.3 and midi - 0.25 <= point < curve[last] and curve[last] >= midi + 0.5
+        limit = (0.65 if returning else 0.35) + 0.105 * gap
+        if abs(point - midi) > 4 or abs(point - curve[last]) > limit:
             continue
         peak = max(peak, level[j])
+        highest = max(highest, point)
         if gap > 1:
             curve[last + 1:j] = np.linspace(curve[last], point, gap + 1)[1:-1]
         curve[j] = point
