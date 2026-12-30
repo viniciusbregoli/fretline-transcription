@@ -63,7 +63,7 @@ def measure_motion(counts, truth, steps, note):
     counts["frames"] += len(truth) - 4
     if note is None:
         return
-    counts["height_error_cents"] += abs(note.bend - 100 * steps)
+    counts["height_error_cents"] += abs((note.prebend or note.bend) - 100 * steps)
     for index, target in enumerate(truth[2:-2], start=2):
         frame = 10 + index - round(note.time * 100)
         if 0 <= frame < len(note.curve) and note.curve[frame] is not None:
@@ -93,6 +93,53 @@ def evaluate(seed, model=None, *, offset=0, pitches=(45, 52, 59, 62, 68, 76)):
                 counts["matches"] += int(bool(hits))
                 counts["within_20"] += int(bool(hits) and abs(hits[0].bend - 100 * steps) <= 20)
                 measure_motion(counts, truth, steps, hits[0] if hits else None)
+        results[kind] = counts
+    return results
+
+
+def tension_note(kind, midi, steps, duration, gain, delay, rng):
+    t = np.arange(round(RATE * (.61 + delay + duration))) / RATE
+    progress = np.clip((t - delay) / duration, 0, 1)
+    shift = steps * (.5 + .5 * np.cos(np.pi * progress))
+    if kind == "slide":
+        shift = np.round(steps * (1 - progress))
+    elif kind == "bend":
+        shift *= np.clip((t - .03) / (delay * .7), 0, 1)
+    elif kind == "vibrato":
+        shift = .7 * np.cos(2 * np.pi * t * 5)
+    elif kind == "pick":
+        shift[:] = steps
+    hz = 440 * 2 ** ((midi + shift - 69) / 12)
+    x = waveform(t, hz, rng)
+    attack = round((delay + duration / 2) * RATE)
+    if kind == "pick":
+        x[attack:] = waveform(t[:-attack], hz[attack:] * 2 ** (-steps / 12), rng)
+    x = np.pad(.55 * np.tanh(gain * x), RATE // 10)
+    mid = round(.1 + attack / RATE, 2)
+    high = midi + (0 if kind == "bend" else 1 if kind == "vibrato" else steps)
+    string = int(np.flatnonzero((midi > OPEN) & (midi + steps <= OPEN + 22))[0]) + 1
+    # Offer a spurious second pick partway through every release.
+    notes = [TimedNote(.1, high, string, mid), TimedNote(mid, midi, string, .1 + len(t) / RATE)]
+    return x, notes, midi + shift[::HOP]
+
+
+def prebends(seed, model=None):
+    results = {}
+    for kind in ("prebend", "slide", "pick", "bend", "vibrato"):
+        counts = Counter()
+        cases = product((43, 53, 61, 69, 76), (1, 2, 3), (.11, .15, .22, .35, .48), (1, 3), (.15, .32))
+        for i, case in enumerate(cases):
+            midi, steps = case[:2]
+            x, picks, truth = tension_note(kind, *case, np.random.default_rng(seed + i))
+            notes = lead.track(x, picks, melody(x, picks)) if model is None else lead.transcribe(x, RATE, model)
+            counts.update(clips=1, markers=sum(bool(n.prebend) for n in notes))
+            if kind != "prebend":
+                continue
+            hit = (len(notes) == 1 and notes[0].prebend and notes[0].midi == midi
+                   and abs(notes[0].time - .1) <= .050000001)
+            counts["one_pick"] += int(hit)
+            counts["within_10"] += int(hit and abs(notes[0].prebend - 100 * steps) < 10)
+            measure_motion(counts, truth, steps, notes[0] if hit else None)
         results[kind] = counts
     return results
 
@@ -159,15 +206,22 @@ def pulses(seed, model=None, trials=256):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=446)
-    parser.add_argument("--vibrato", action="store_true", help="Test short repeated pitch motion")
+    motion = parser.add_mutually_exclusive_group()
+    motion.add_argument("--vibrato", action="store_true", help="Test short repeated pitch motion")
+    motion.add_argument("--prebends", action="store_true", help="Test pre-bent notes against other descents")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--model", type=Path, help="Run from audio instead of supplying a pick")
     source.add_argument("--high", action="store_true", help="Propose a pitch one semitone too high")
     args = parser.parse_args()
-    if args.high and args.vibrato:
-        parser.error("--high is only available for bends")
+    if args.high and (args.vibrato or args.prebends):
+        parser.error("--high is only available for upward bends")
     model = load_model(args.model) if args.model else None
-    result = pulses(args.seed, model) if args.vibrato else evaluate(args.seed, model, offset=int(args.high))
+    if args.prebends:
+        result = prebends(args.seed, model)
+    elif args.vibrato:
+        result = pulses(args.seed, model)
+    else:
+        result = evaluate(args.seed, model, offset=int(args.high))
     print(json.dumps(result, indent=2))
 
 

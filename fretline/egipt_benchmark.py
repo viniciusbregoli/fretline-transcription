@@ -14,6 +14,7 @@ from .spectrum import RATE
 
 KINDS = ("slide", "hammer-on", "pull-off", "bend", "staccato", "vibrato")
 DISTANCES = {"slide-halftone": 1, "slide-wholetone": 2}
+RELEASES = {"bend-down-halftone": 100, "bend-down-wholetone": 200}
 
 
 def recordings(archive, pickup, mic, kinds):
@@ -36,6 +37,9 @@ def counts(technique, string, notes):
     distance = DISTANCES.get(technique)
     slides = [n for n in notes if n.slide]
     correct = len(slides) == 1 and abs(slides[0].slide) == distance
+    height = RELEASES.get(technique)
+    raised = [n for n in notes if n.prebend]
+    released = len(raised) == 1 and height is not None and abs(raised[0].prebend - height) < 50
     return Counter(
         clips=1, notes=len(notes), empty=int(not notes),
         bend=int(any(n.bend for n in notes)), vibrato=int(any(n.vibrato for n in notes)),
@@ -43,6 +47,9 @@ def counts(technique, string, notes):
         slide_matches=int(bool(distance and slides)), slide_distance=int(correct),
         slide_one_pick=int(correct and len(notes) == 1),
         slide_string=int(correct and len(notes) == 1 and slides[0].string == string),
+        prebend_reference=int(height is not None), prebend_predicted=int(bool(raised)),
+        prebend_matches=int(bool(height and raised)), prebend_one_pick=int(released and len(notes) == 1),
+        prebend_string=int(released and len(notes) == 1 and raised[0].string == string),
     )
 
 
@@ -56,9 +63,11 @@ def evaluate(archive, model, *, pickup="couple", mic="DI", kinds=KINDS):
         total.update(result)
     if not total:
         raise ValueError("No matching clips in EG-IPT archive")
-    n = total["slide_reference"] + total["slide_predicted"]
-    return dict(pickup=pickup, mic=mic, counts=total, classes=dict(sorted(classes.items())),
-                slide_f1=2 * total["slide_matches"] / n if n else None)
+    result = dict(pickup=pickup, mic=mic, counts=total, classes=dict(sorted(classes.items())))
+    for key in ("slide", "prebend"):
+        n = total[key + "_reference"] + total[key + "_predicted"]
+        result[key + "_f1"] = 2 * total[key + "_matches"] / n if n else None
+    return result
 
 
 def main():
