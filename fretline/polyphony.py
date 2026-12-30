@@ -1,0 +1,114 @@
+"""Decode independent pitch activations into notes on six physical strings."""
+
+from dataclasses import dataclass
+from itertools import permutations
+
+import numpy as np
+
+from .fingering import HANDS, MOVE, OPEN, Note, position_costs
+from .network import predict
+from .spectrum import HOP, PITCHES, RATE, spectrum
+
+STEP = HOP / RATE
+THRESHOLD = 0.875
+SHAPES = [np.asarray(list(permutations(range(6), count))) for count in range(7)]
+
+
+@dataclass(frozen=True)
+class TimedNote(Note):
+    end: float
+
+
+def candidates(logits, duration, threshold):
+    """Require a local attack peak and some sustained energy at the same pitch."""
+    attack = logits[:, :, 0]
+    activity = 1 / (1 + np.exp(-logits[:, :, 1].clip(-50, 50)))
+    peaks = np.pad(attack, ((2, 2), (0, 0)), constant_values=-np.inf)
+    # The first frame wins on a plateau.
+    mask = ((attack > peaks[:-4]) & (attack > peaks[1:-3]) &
+            (attack >= peaks[3:-1]) & (attack >= peaks[4:]))
+    t, p = np.nonzero(mask & (attack >= 0))
+    frames = np.minimum(t[:, None] + np.arange(8), len(logits) - 1)
+    sustain = activity[frames[:, :5], p[:, None]].mean(axis=1)
+    strength = (0.5 + 0.5 * sustain) / (1 + np.exp(-attack[t, p]))
+    keep = (strength >= threshold) & (t * STEP < duration)
+    t, p = t[keep], p[keep]
+    scores = logits[frames[keep], p[:, None], 2:]
+    probabilities = np.exp(scores - scores.max(axis=2, keepdims=True))
+    strings = (probabilities / probabilities.sum(axis=2, keepdims=True)).mean(axis=1)
+    return t, p, strength[keep], strings, activity
+
+
+def chord_shapes(indices, playable, strength):
+    """Keep the strongest attacks for which a distinct string assignment exists."""
+    chosen = []
+    shapes = SHAPES[0]
+    for i in sorted(indices, key=lambda i: -strength[i]):
+        if len(chosen) == 6:
+            break
+        attempt = chosen + [i]
+        positions = SHAPES[len(attempt)]
+        valid = playable[attempt, positions].all(axis=1)
+        if valid.any():
+            shapes = positions[valid]
+            chosen = attempt
+    return chosen, shapes
+
+
+def fingering(frames, pitches, strength, strings, weight=1.25, open_cost=0.5, window=1):
+    """Choose one hand position per chord, with a separate string per note."""
+    costs = position_costs(pitches)
+    costs = np.where((pitches[:, None] == OPEN)[:, None, :], open_cost, costs)
+    costs -= weight * strings[:, None, :]
+    playable = np.isfinite(costs[:, 0, :])
+    best = np.zeros(len(HANDS))
+    back = []
+    start = 0
+    while start < len(frames):
+        stop = np.searchsorted(frames, frames[start] + window, side="right")
+        if stop == start + 1:
+            indices = [start]
+            local = costs[start].min(axis=1)
+            choices = costs[start].argmin(axis=1)[:, None]
+        else:
+            indices, shapes = chord_shapes(range(start, stop), playable, strength)
+            alternatives = costs[indices, :, shapes].sum(axis=1)
+            choices = shapes[alternatives.argmin(axis=0)]
+            local = alternatives.min(axis=0)
+        transitions = best + MOVE
+        back.append((indices, choices, transitions.argmin(axis=1)))
+        best = local + 0.01 * HANDS + transitions.min(axis=1)
+        start = stop
+    assignment = np.zeros(len(frames), dtype=int)
+    hand = best.argmin()
+    for indices, choices, previous in reversed(back):
+        assignment[indices] = choices[hand] + 1
+        hand = previous[hand]
+    return assignment
+
+
+def decode(logits, duration, threshold=THRESHOLD):
+    frames, p, strength, strings, activity = candidates(logits, duration, threshold)
+    pitches = PITCHES[p]
+    assignment = fingering(frames, pitches, strength, strings)
+    notes = []
+    free_until = [duration] * 6
+    for i in reversed(range(len(frames))):
+        string = int(assignment[i])
+        if not string:
+            continue
+        frame = int(frames[i])
+        onset = frame * STEP
+        # Ignore a single quiet frame and end a note before reusing its string.
+        end = free_until[string - 1]
+        quiet = activity[frame + 2:int(np.ceil(end / STEP)) + 1, p[i]] < 0.8
+        releases = np.flatnonzero(quiet[:-1] & quiet[1:])
+        if len(releases):
+            end = min(end, (frame + 2 + int(releases[0])) * STEP)
+        notes.append(TimedNote(onset, int(pitches[i]), string, end))
+        free_until[string - 1] = onset
+    return notes[::-1]
+
+
+def transcribe(samples, rate, model):
+    return decode(predict(spectrum(samples, rate), model), len(samples) / rate)
