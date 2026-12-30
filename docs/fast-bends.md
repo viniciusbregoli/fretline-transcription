@@ -46,3 +46,19 @@ uv run --no-project --python 3.12 --with numpy --with scipy python -m fretline.i
 ```
 
 For the earlier audio result, use the same benchmark module with the lead tracker at `eeba288`. The default seed is 446. The earlier tracker predates this module.
+
+## Following the turn on a release
+
+The short pitch window still rounds off a fast release. After recognizing a bend, the tracker at `a3a22b8` compares the waveform half a period before and after each sample inside a 20 ms window. It takes one step toward the pitch that brings the two sides into phase. It skips steady frames, poor waveform matches and corrections of 30 cents or more. Only the first 400 ms are eligible. A clear fall after a peak lets the peak set the reported height. A held bend keeps the previous estimate.
+
+These audio-only runs compare `1c09aca` with `a3a22b8`. Each seed has 8,856 interior frames across 360 bends. The score excludes the first and last 20 ms and counts missing frames as misses. Height error is the mean absolute error on matching releases. The renderer provides the detuned pitch before the waveform is made.
+
+| Seed | Frames within 5 cents before | After | Release height error before | After | Releases matched / 180 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 446 | 84.00% | 94.86% | 7.97 cents | 1.53 cents | 175 |
+| 84927 | 84.79% | 96.33% | 8.13 cents | 1.54 cents | 176 |
+| 1186251 | 84.74% | 96.05% | 8.18 cents | 1.65 cents | 179 |
+
+On seed 446, 348 of the 360 rises and releases landed within 20 cents of their target height, up from 337. The three runs had zero bend markers on the controls. The IDMT phrase and exercise counts were unchanged. The IDMT annotations cannot verify accuracy in cents.
+
+Run the same commands above with the benchmark at `3354ce7` and either lead tracker. Sum `within_5_cents` across the two positive conditions and divide by the sum of `frames`. For releases divide `height_error_cents` by `matches`.
