@@ -2,7 +2,7 @@ const practice=$("practice");
 let practiceState=null;
 
 function hasTarget(note){
-  return note.curve?.filter(m=>m!=null).length>=12;
+  return (note.measured||note).curve?.filter(m=>m!=null).length>=12;
 }
 
 function comparePitch(target,reply){
@@ -41,8 +41,15 @@ function practiceActions(){
     ["C","Export the comparison as CSV",comparisonCSV,"saveComparison"],
     ["Esc","Leave pitch practice",closePractice,"practiceClose"]
   ];
-  if(practiceState?.reply)result.push(["U","Switch between your take and straight tab",swapComparison,"switchComparison"]);
+  if(practiceState?.reply)result.push(
+    ["U","Switch between your take and straight tab",swapComparison,"switchComparison"],
+    ["X","Transfer the pitch of your take to the tab",transferAttempt,"useAttempt"]);
   return result;
+}
+
+function transferAttempt(){
+  stopPractice();
+  openShape(practiceState.indices[practiceState.at],practiceState.reply.note);
 }
 
 function openPractice(){
@@ -95,7 +102,9 @@ function choosePractice(direction){
   if(next<0||next>=state.indices.length)return;
   clearPracticeAudio();
   state.at=next;
-  const i=state.indices[next],n=notes[i];
+  const i=state.indices[next],entry=notes[i];
+  // The comparison still plays the recording after edits to the tab.
+  const n=entry.measured?{...entry,...entry.measured,measured:null}:entry;
   state.target={url:song.audio,note:n};
   state.tab={url:URL.createObjectURL(playbackWave(synthesize(false,i))),
     note:{t:0,end:n.end-n.t,midi:n.midi,curve:Array(n.curve.length).fill(n.midi)}};
@@ -198,6 +207,7 @@ function describePractice(){
   $("practiceOther").textContent=$("playAttempt").firstElementChild.textContent=tab?"Straight tab":"Your take";
   $("practiceHint").textContent=practiceHint(reference,other,metrics);
   $("switchComparison").hidden=!state.reply;
+  $("useAttempt").hidden=!state.reply;
   $("switchComparison").firstElementChild.textContent=tab?"Show your take":"Show straight tab";
   for(const [,,action,id] of practiceActions())if(id)$(id).onclick=action;
   state.resume=0;
