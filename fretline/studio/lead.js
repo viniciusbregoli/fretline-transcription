@@ -30,11 +30,11 @@ function risingBend(samples,pitch,level,prev,e,tuning){
   let speed=0,bursts=0;
   for(let t=e.frame-9;t<stop;t++){
     const delta=pitch[t]-pitch[t-1];
-    if(!(delta>-.10))return false;
+    if(!(delta>-.10&&delta<.40))return false;
     bursts+=Math.max(0,delta-speed);
     speed=delta;
   }
-  if(bursts>=Math.min(.40,rise/5))return false;
+  if(bursts>=rise/5)return false;
   if(!continuousCycles(samples,pitch,e.frame))return false;
   const measured=leadTrace(pitch.subarray(prev.frame,stop),level.subarray(prev.frame,stop),prev,tuning);
   return measured?.curve.length===stop-prev.frame;

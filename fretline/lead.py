@@ -223,7 +223,7 @@ def rising_bend(samples, pitch, level, previous, start, midi):
     # The pitch window blurs a fret change across several frames. Count
     # each acceleration to distinguish a series of fret changes from one rise.
     bursts = np.maximum(0, np.diff(delta, prepend=0)).sum()
-    if not (rise > 0.45 and delta.min() > -0.10 and bursts < min(0.40, rise / 5)):
+    if not (rise > 0.45 and delta.min() > -0.10 and delta.max() < 0.40 and bursts < rise / 5):
         return False
     if not continuous_cycles(samples, pitch, start):
         return False
