@@ -3,11 +3,17 @@ from unittest.mock import patch
 
 import numpy as np
 
-from fretline.expression_benchmark import EXERCISES, markers, pluck, score
+from fretline.expression_benchmark import EXERCISES, boundaries, markers, pluck, score
 from fretline.spectrum import RATE
 
 
 class ExpressionBenchmarkTests(unittest.TestCase):
+    def test_only_smooth_bends_suppress_the_higher_proposal(self):
+        totals = boundaries(pitches=(50,))
+        self.assertEqual(totals["bend"], dict(candidates=18, merged=18, complete=18))
+        for kind in ("pick", "change", "slide", "overlap"):
+            self.assertEqual(totals[kind], dict(candidates=18, merged=0))
+
     def test_combined_exercise_bends_and_returns_at_known_times(self):
         samples, truth = pluck(60, EXERCISES[-1], False, np.random.default_rng(17))
         self.assertEqual(len(samples), round(3.4 * RATE))
