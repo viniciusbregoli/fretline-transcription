@@ -70,6 +70,42 @@ function quickBend(samples,pitch,frame,note,level,first,tuning){
   return frame+first+top;
 }
 
+const bendTaper=array(320,i=>.5-.5*Math.cos(2*Math.PI*i/319));
+function refineBend(samples,frame,note,level,first){
+  const v=note.curve.slice(first,first+40);
+  let moving=false;
+  for(let i=2;i<v.length-2;i++){
+    if(![-2,-1,1,2].some(d=>Math.abs(v[i]-v[i+d])>.10))continue;
+    moving=true;
+    let cross=0,square=0,power=0,residual=0;
+    for(let j=-160;j<160;j++){
+      const k=j<0?i-1:i;
+      const pitch=v[k]+(v[k+1]-v[k])*(i-k+j/160);
+      const half=sampleRate/880*2**((69-pitch)/12);
+      const center=(frame+first+i)*160+j,left=center-half,right=center+half;
+      const l=Math.floor(left),r=Math.floor(right);
+      const a=samples[l+1]-samples[l],b=samples[r+1]-samples[r];
+      const x=samples[l]+a*(left-l),y=samples[r]+b*(right-r);
+      const error=x-y,derivative=(a+b)*half*(Math.LN2/12),w=bendTaper[j+160];
+      cross+=w*error*derivative;
+      square+=w*derivative*derivative;
+      power+=w*(x*x+y*y);
+      residual+=w*error*error;
+    }
+    const change=-cross/Math.max(1e-9,square);
+    if(residual<.018*power&&Math.abs(change)<.3&&Math.abs(v[i]+change-note.midi)<=4)note.curve[first+i]+=change;
+  }
+  if(!moving)return;
+  const values=note.curve.slice(first,first+40);
+  const floor=.08*level.subarray(0,note.curve.length).reduce((a,b)=>Math.max(a,b),0);
+  const strong=i=>level[first+i]>floor;
+  const peak=values.slice(0,-2).reduce((best,p,i)=>strong(i)&&p>(values[best]??-Infinity)?i:best,-1);
+  if(peak>=0&&values.some((p,i)=>i>peak&&strong(i)&&p<values[peak]-.35)){
+    const height=Math.round(100*(values[peak]-quantile(values.slice(0,3),.5)));
+    if(height>=68&&height<=375&&Math.abs(height-note.bend)<35)note.bend=height;
+  }
+}
+
 function bendAttacks(samples,pitch,level,events,tuning,peak){
   const contrast=level.map((v,i)=>{
     const delta=.6*v+.4*(level[i+1]??0)-.875*((level[i-1]??0)+(level[i-2]??0));
@@ -325,7 +361,8 @@ function trackLead(samples,notes,pitch,tuning){
     const {curve,midi,first}=measured,end=Math.min(samples.length/sampleRate,(frame+curve.length)/100);
     const note={t:frame/100,midi,string,curve,end};
     leadExpression(note,energy,first,fft);
-    quickBend(samples,pitch,frame,note,energy,first,tuning);
+    const top=quickBend(samples,pitch,frame,note,energy,first,tuning);
+    if(top!=null)refineBend(samples,frame,note,energy,first);
     note.curve=curve.map(m=>m==null?null:Math.round(m*1000)/1000);
     result.push(note);
   }

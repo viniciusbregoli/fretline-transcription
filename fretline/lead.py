@@ -10,6 +10,8 @@ from .fingering import OPEN
 from .polyphony import TimedNote, analyze, fingering
 from .spectrum import RATE
 
+TAPER = np.hanning(2 * HOP)
+
 
 @dataclass(frozen=True)
 class LeadNote(TimedNote):
@@ -278,6 +280,48 @@ def quick_bend(samples, pitch, frame, curve, level, midi, string, bend=0):
     return anchor, bend if bend and anchor == midi else round(height * 100), frame + first + top
 
 
+def refine_bend(samples, frame, curve, level, midi, bend):
+    """Fit the moving pitch to the waveform without smoothing across the crest."""
+    first = np.flatnonzero(np.isfinite(curve))[0]
+    values = curve[first:first + 40]
+    centers = np.arange(2, len(values) - 2)
+    moving = abs(values[centers, None] - values[centers[:, None] + [-2, -1, 1, 2]]).max(axis=1) > .10
+    centers = centers[moving]
+    if not len(centers):
+        return bend
+
+    # One Gauss-Newton step per frame. The two samples are half a period
+    # either side of the center. A pitch change moves them in opposite directions.
+    offsets = centers[:, None] * HOP + np.arange(-HOP, HOP)
+    pitch = np.interp(offsets / HOP, np.arange(len(values)), values)
+    half = RATE / 880 * 2 ** ((69 - pitch) / 12)
+    times = (frame + first) * HOP + offsets
+
+    def sample(t):
+        index = t.astype(int)
+        slope = samples[index + 1] - samples[index]
+        return samples[index] + (t - index) * slope, slope
+
+    left, a = sample(times - half)
+    right, b = sample(times + half)
+    error = left - right
+    derivative = (a + b) * half * (np.log(2) / 12)
+    change = -(TAPER * error * derivative).sum(axis=1) / np.maximum(1e-9, (TAPER * derivative ** 2).sum(axis=1))
+    clear = (TAPER * error ** 2).sum(axis=1) < .018 * (TAPER * (left ** 2 + right ** 2)).sum(axis=1)
+    keep = clear & (abs(change) < .3) & (abs(values[centers] + change - midi) <= 4)
+    values[centers[keep]] += change[keep]
+
+    # A short release may turn around too quickly for a sustained top.
+    # Keep the percentile estimate for a held bend or a weak tail.
+    strong = level[first:first + len(values)] > level.max() * .08
+    peak = np.argmax(np.where(strong[:-2], values[:-2], -np.inf))
+    if np.any(strong[peak:] & (values[peak:] < values[peak] - .35)):
+        height = round(100 * (values[peak] - np.median(values[:3])))
+        if 68 <= height <= 375 and abs(height - bend) < 35:
+            return height
+    return bend
+
+
 def bend_attacks(samples, pitch, level, picks):
     """Recover isolated attacks whose pitch starts moving before it settles."""
     padded = np.pad(level, (2, 1))
@@ -380,7 +424,9 @@ def track(samples, notes, pitch):
         end = min(len(samples) / RATE, (start + len(curve)) / 100)
         envelope = level[start:start + len(curve)]
         bend, vibrato, depth = expression(curve, midi, envelope)
-        midi, bend, _ = quick_bend(samples, pitch, start, curve, envelope, midi, string, bend)
+        midi, bend, top = quick_bend(samples, pitch, start, curve, envelope, midi, string, bend)
+        if top is not None:
+            bend = refine_bend(samples, start, curve, envelope, midi, bend)
         values = tuple(round(float(m), 3) if np.isfinite(m) else None for m in curve)
         result.append(LeadNote(start / 100, midi, string or 0, end, values, bend, vibrato, depth))
 
