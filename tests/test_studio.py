@@ -93,6 +93,118 @@ class StudioTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
+    def fake_microphone(self, mode="tone"):
+        # Route a Web Audio oscillator into the recorder without requesting a device.
+        self.page.evaluate("""mode=>{
+          window.requests=0;
+          Object.defineProperty(navigator,"mediaDevices",{value:{
+            async getUserMedia(options){
+              window.requests++;
+              window.inputOptions=options;
+              if(mode==="denied")throw new DOMException("Denied","NotAllowedError");
+              const context=new AudioContext();
+              const oscillator=context.createOscillator(),gain=context.createGain();
+              const destination=context.createMediaStreamDestination();
+              oscillator.frequency.value=440;
+              gain.gain.value=mode==="silence"?0:.25;
+              oscillator.connect(gain).connect(destination);
+              oscillator.start();
+              window.fakeTrack=destination.stream.getAudioTracks()[0];
+              if(mode==="pending")return new Promise(resolve=>window.allow=()=>resolve(destination.stream));
+              return destination.stream;
+            }
+          }});
+        }""", mode)
+
+    def test_live_tuner_records_pcm_stops_input_and_transcribes_locally(self):
+        p = self.page
+        self.fake_microphone()
+        p.keyboard.press("n")
+        self.assertEqual(p.evaluate("requests"), 0)
+        self.assertEqual(p.evaluate("document.activeElement.id"), "micStart")
+        p.keyboard.press("Space")
+        p.wait_for_function('capture?.length>capture?.rate*.4 && $("micPitch").textContent==="A4"')
+        self.assertIn("0¢", p.locator("#micOffset").text_content())
+        self.assertFalse(p.evaluate("inputOptions.audio.echoCancellation"))
+        p.keyboard.press("Space")
+        p.wait_for_function('!$("micUse").hidden')
+        self.assertEqual(p.evaluate("fakeTrack.readyState"), "ended")
+        self.assertEqual(p.evaluate("song.title"), "Initial take")
+        with p.expect_download() as wav:
+            p.keyboard.press("w")
+        samples, rate = read_audio(str(wav.value.path()))
+        self.assertGreater(len(samples), rate * 0.35)
+        self.assertAlmostEqual(float(np.max(samples)), 0.25, delta=0.015)
+        p.keyboard.press("t")
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("song.title"), "Guitar take")
+        self.assertTrue(p.evaluate("notes.some(n=>n.midi===69)"))
+        self.assertTrue(p.evaluate("!capture && !previewUrl && !takeFile"))
+
+    def test_recorder_stops_late_permission(self):
+        p = self.page
+        self.fake_microphone("pending")
+        p.locator("#record").click()
+        p.locator("#micStart").click()
+        p.wait_for_function("typeof window.allow==='function'")
+        p.keyboard.press("Escape")
+        p.evaluate("allow()")
+        p.wait_for_function("fakeTrack.readyState==='ended'")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "record")
+        self.assertFalse(p.evaluate("importer.open"))
+
+    def test_unplugging_preserves_audio_and_back_returns_to_review(self):
+        p = self.page
+        self.fake_microphone()
+        for key in ["e", "3", "Escape", "n", "Space"]:
+            p.keyboard.press(key)
+        p.wait_for_function("capture?.length>capture?.rate*.2")
+        p.evaluate('fakeTrack.dispatchEvent(new Event("ended"))')
+        p.wait_for_function('!$("micUse").hidden')
+        self.assertEqual(p.evaluate("fakeTrack.readyState"), "ended")
+        p.keyboard.press("t")
+        self.assertTrue(p.locator("#unsaved").is_visible())
+        p.keyboard.press("Escape")
+        self.assertTrue(p.locator("#micSave").is_visible())
+        self.assertFalse(p.locator("#replace").is_visible())
+        self.assertEqual(p.evaluate("document.activeElement.id"), "micUse")
+        p.keyboard.press("Escape")
+        self.assertTrue(p.evaluate("!importer.open && !takeFile && !previewUrl"))
+        self.assertEqual(p.evaluate("notes[0].string"), 3)
+
+    def test_failed_take_can_be_saved_or_discarded(self):
+        p = self.page
+        self.fake_microphone("silence")
+        p.keyboard.press("i")
+        p.keyboard.press("n")
+        p.keyboard.press("Space")
+        p.wait_for_function('capture?.length>capture?.rate*.3')
+        p.keyboard.press("Space")
+        p.wait_for_function('!$("micUse").hidden')
+        p.keyboard.press("t")
+        p.wait_for_function('$("fileError").textContent.length>0')
+        self.assertEqual(p.evaluate("fakeTrack.readyState"), "ended")
+        self.assertTrue(p.locator("#micSave").is_visible())
+        p.keyboard.press("n")
+        self.assertTrue(p.evaluate("!takeFile && !previewUrl"))
+        p.keyboard.press("Space")
+        p.wait_for_function('capture?.length>0')
+        p.keyboard.press("Escape")
+        self.assertEqual(p.evaluate("fakeTrack.readyState"), "ended")
+        self.assertEqual(p.evaluate("song.title"), "Initial take")
+        self.assertIsNone(p.evaluate("studioModel.profile"))
+
+    def test_denied_permission_preserves_the_current_take(self):
+        p = self.page
+        self.fake_microphone("denied")
+        p.keyboard.press("n")
+        p.keyboard.press("Space")
+        p.wait_for_function('$("fileError").textContent.includes("denied")')
+        self.assertTrue(p.evaluate("capture===null"))
+        p.keyboard.press("Escape")
+        self.assertEqual(p.evaluate("song.title"), "Initial take")
+
     def test_each_part_preserves_edits_and_time(self):
         p = self.page
         p.keyboard.press("e")
