@@ -6,6 +6,8 @@ Turn a guitar recording into timed tablature. The neural model follows overlappi
 
 For a first listen, try the [five-study library](docs/library.md). Press **0** to borrow a vibrato from the next note and hear it on an actual guitar bend. **/** opens the other recordings and keeps your place in each one.
 
+Press **,** to [read the whole tab](docs/sheet.md). **L** loops a bar, **Shift+]** extends it and **B** adds a metronome. **G** adjusts the beat grid. Press **Cmd+P** in the sheet to print it or save a PDF.
+
 Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
 Press **.** to [move a note, change its fret or remove it](docs/note-editing.md). Press **+** to add a missed pick. Inside the editor, **P** previews the phrase and **R** plays the recording over the same interval. **Enter** applies the edit.
@@ -153,6 +155,7 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 | V, 4 | Play both parts or hear only the other guitar in a two-part recording |
 | E, then 1 through 6 | Choose a playable string for the current pitch |
 | . and + | Edit the current note or insert a new one in a neural player |
+| , | Open the tab sheet and beat grid |
 | Cmd+Z, Cmd+Shift+Z | Undo or redo an edit |
 | Cmd+S | Download a new player with the current tab |
 | M, T, C | Save MIDI, tab CSV or neural pitch CSV |
