@@ -77,7 +77,7 @@ The note CSV adds `end_s`. With `--pitch` each ringing string gets a row every 1
 
 The network sees short and long spectra every 20 ms. It checks the fundamental and its overtones for 47 candidate pitches. Separate outputs estimate attacks, sustained notes and the six strings. The decoder assigns distinct strings to notes attacked within 20 ms of the first note in a group. If no playable shape exists, stronger attacks take priority. A new note on a string ends its previous note.
 
-During a gradual rise, the pitch can leave its original semitone before the string stops ringing. Fretline follows a continuous dominant voice through these cases. For chords, it estimates tuning from nearby peaks of the first six partials. Notes with shared overtones, unisons, fast slides and bends in chords remain difficult. Pitch motion cannot establish the technique a guitarist used.
+During a gradual rise, the pitch can leave its original semitone before the string stops ringing. Fretline follows a continuous dominant voice through these cases. In chords it [checks for shared overtones](docs/chord-pitch.md) and tracks each ringing string at its own tuning. Unisons, fast slides and wide bends in chords remain difficult. Pitch motion cannot establish the technique a guitarist used.
 
 ### Neural development results
 

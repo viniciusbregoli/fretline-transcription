@@ -10,6 +10,8 @@ The ensemble averages attack, sustain and string logits from both models. It com
 
 ## Player 04
 
+The pitch measurements use the earlier tracker. The [chord pitch comparison](chord-pitch.md) holds the decoded notes fixed and measures the newer tracker.
+
 The acoustic networks trained on the same 240 GuitarSet recordings from players 00 through 03. Here each row pools either 30 solos with 2,584 notes or 30 rhythm parts with 7,669 notes. A hit requires the pitch and onset within 50 ms. Tab F1 also checks the string. The end check allows 50 ms or 20% of the reference duration, whichever is larger.
 
 | Part and model | Predictions | Note F1 | Tab F1 | Tab F1 with end |

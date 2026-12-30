@@ -20,6 +20,8 @@ Choose `--architecture` only for training. Inference reads the layout from the m
 
 ## Player 04
 
+The pitch measurements here and in the excluded-player comparison predate the [updated chord tracker](chord-pitch.md).
+
 Each row pools 30 microphone recordings. The compact network ran for 4,500 steps and the temporal network for 5,400. Both were trained on 120 solos and 120 rhythm parts from players 00 through 03. These comparisons include changes to the spectral inputs, training objective and number of steps. They cannot attribute the gains to any one of those changes. Player 04 guided model selection. Player 05 remains reserved.
 
 A note match requires the pitch and an onset within 50 ms. Tab also requires the correct string and fret. The end check allows the larger of 50 ms or 20% of the reference duration. Both calibrated networks use the same profile.
