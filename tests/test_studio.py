@@ -721,6 +721,27 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(int(rows[0]["string"]), expected[0].string)
         self.assertAlmostEqual(float(rows[len(rows) // 2]["hz"]), 440, delta=1)
 
+    def test_lead_worker_distinguishes_a_sustained_rise_from_a_change_of_fret(self):
+        p = self.page
+        # Give both signals the same two proposed attacks before tracking.
+        p.evaluate("""()=>{
+          $("transcriber").textContent+=`
+            decode=()=>[{t:.1,midi:69,string:1,fret:5,end:1.05},
+                        {t:.3,midi:70,string:1,fret:6,end:1.1}];
+          `;
+        }""")
+        time = np.arange(RATE) / RATE
+        for width, attacks in ((.14, [69]), (.04, [69, 70])):
+            slide = np.clip((time - .2) / width + .5, 0, 1)
+            data = wav_bytes(moving_note(slide))
+            p.keyboard.press("g")
+            p.locator("#localFile").set_input_files({"name": "rise.wav", "mimeType": "audio/wav", "buffer": data})
+            p.wait_for_function('!importer.open || $("fileError").textContent')
+            self.assertFalse(p.locator("#fileError").text_content())
+            self.assertEqual(p.evaluate("notes.map(n=>n.midi)"), attacks)
+            if len(attacks) == 1:
+                self.assertAlmostEqual(p.evaluate("notes[0].bend"), 100, delta=5)
+
     def test_lead_mode_matches_python_and_exports_vibrato_depth(self):
         p = self.page
         t = np.arange(RATE) / RATE

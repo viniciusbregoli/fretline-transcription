@@ -15,6 +15,43 @@ from test_fretline import pluck
 
 
 class LeadTests(unittest.TestCase):
+    def test_a_higher_detection_inside_a_bend_keeps_the_earlier_pick(self):
+        t = np.arange(RATE) / RATE
+        for size in (1, 2, 3):
+            samples = pluck(size * np.clip((t - .13) / .14, 0, 1))
+            events = [TimedNote(.1, 69, 1, .3), TimedNote(.3, 69 + size, 2, 1.1)]
+            notes = track(samples, events, melody(samples, events))
+            self.assertEqual([(n.time, n.midi, n.string) for n in notes], [(.1, 69, 1)])
+            self.assertAlmostEqual(notes[0].end, 1.1, delta=.02)
+            self.assertAlmostEqual(notes[0].bend, size * 100, delta=5)
+
+    def test_a_fast_change_to_the_next_fret_retains_both_notes(self):
+        t = np.arange(RATE) / RATE
+        samples = pluck(np.clip((t - .18) / .04, 0, 1))
+        events = [TimedNote(.1, 69, 1, .3), TimedNote(.3, 70, 1, 1.1)]
+        notes = track(samples, events, melody(samples, events))
+        self.assertEqual([(n.time, n.midi) for n in notes], [(.1, 69), (.3, 70)])
+
+    def test_a_rise_after_silence_does_not_extend_the_previous_note(self):
+        t = np.arange(RATE) / RATE
+        samples = pluck(2 * np.clip((t - .43) / .14, 0, 1))
+        events = [TimedNote(.1, 69, 1, .28), TimedNote(.6, 71, 2, 1.1)]
+        pitch = melody(samples, events)
+        pitch[28:40] = np.nan
+        notes = track(samples, events, pitch)
+        self.assertEqual([n.time for n in notes], [.1, .6])
+        self.assertAlmostEqual(notes[0].end, .28)
+
+    def test_an_abrupt_waveform_change_keeps_the_attack_under_a_smooth_pitch_estimate(self):
+        t = np.arange(RATE) / RATE
+        samples = pluck(2 * np.clip((t - .13) / .14, 0, 1))
+        events = [TimedNote(.1, 69, 1, .3), TimedNote(.3, 71, 1, 1.1)]
+        pitch = melody(samples, events)
+        # Keep the level, interrupt only the phase.
+        samples[round(.3 * RATE):] *= -1
+        notes = track(samples, events, pitch)
+        self.assertEqual([n.time for n in notes], [.1, .3])
+
     def test_bend_returns_to_pitch_without_a_second_pick(self):
         t = np.arange(RATE) / RATE
         rise = np.clip((t - 0.1) / 0.2, 0, 1)
