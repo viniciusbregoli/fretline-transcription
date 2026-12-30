@@ -9,10 +9,11 @@ import numpy as np
 from .spectrum import resample
 
 
-def recording(root, guitarist, source, name):
+def recording(root, guitarist, source, name, *, group=None):
     from scipy.io import wavfile
 
-    group = "singlenotes" if name == "allsinglenotes" else "techniques"
+    if group is None:
+        group = "singlenotes" if name == "allsinglenotes" else "techniques"
     stem = f"{guitarist}_{group}"
     with ZipFile(root / (stem + ".zip")) as archive, warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Chunk \\(non-data\\) not understood", wavfile.WavFileWarning)
