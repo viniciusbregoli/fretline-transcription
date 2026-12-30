@@ -11,12 +11,32 @@ from fretline.lead import contours, expression, trace, track
 from fretline.player import recording_data
 from fretline.polyphony import TimedNote
 from fretline.quick_benchmark import pluck as quick_pluck
-from fretline.quick_benchmark import render
+from fretline.quick_benchmark import pulse_train, render
 from fretline.spectrum import RATE
 from test_fretline import pluck
 
 
 class LeadTests(unittest.TestCase):
+    def test_short_vibrato_needs_two_smooth_cycles_on_the_waveform(self):
+        for kind in ["steady", "growing", "single", "trill", "tremolo", "beating"]:
+            with self.subTest(kind=kind):
+                x, duration = pulse_train(kind, 64, 7.5, .24, 0, False, np.random.default_rng(405))
+                events = [TimedNote(.1, 64, 3, .1 + duration)]
+                note, = track(x, events, melody(x, events))
+                if kind in ("steady", "growing"):
+                    self.assertAlmostEqual(note.vibrato, 7.5, delta=.2)
+                    self.assertAlmostEqual(note.depth, 24, delta=3)
+                    self.assertLess(len(note.curve), 36)
+                else:
+                    self.assertEqual((note.vibrato, note.depth), (0, 0))
+
+    def test_short_vibrato_rejects_a_periodic_trace_over_an_unrelated_pluck(self):
+        voice, duration = pulse_train("steady", 64, 7.5, .24, 0, False, np.random.default_rng(405))
+        other, _ = pulse_train("steady", 61, 7.5, .24, 0, False, np.random.default_rng(405))
+        events = [TimedNote(.1, 64, 3, .1 + duration)]
+        note, = track(other, events, melody(voice, events))
+        self.assertEqual((note.vibrato, note.depth), (0, 0))
+
     def test_fast_release_tracks_the_turn_without_flattening_the_peak(self):
         for midi, string in [(45, 6), (62, 3)]:
             with self.subTest(midi=midi):

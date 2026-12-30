@@ -20,7 +20,7 @@ from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, decode, transcribe
 from fretline.quick_benchmark import pluck as quick_pluck
-from fretline.quick_benchmark import render
+from fretline.quick_benchmark import pulse_train, render
 from fretline.studio import package
 from test_calibration import STRETCH, pluck, six_strings
 from test_curves import octave_vibrato
@@ -816,6 +816,26 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(p.locator("#fileError").text_content())
         self.assertAlmostEqual(p.evaluate("notes[0].bend"), 200, delta=4)
         np.testing.assert_allclose(p.evaluate("notes[0].curve.slice(2,14)"), truth[2:-2], atol=.04)
+
+    def test_worker_detects_two_vibrato_pulses_and_rejects_a_trill(self):
+        p = self.page
+        p.evaluate("""()=>{
+          $("transcriber").textContent+=`
+            decode=()=>[{t:.1,midi:64,string:3,fret:9,end:.41}];
+          `;
+        }""")
+        for kind in ("steady", "trill"):
+            samples, _ = pulse_train(kind, 64, 7.5, .24, 0, False, np.random.default_rng(405))
+            p.keyboard.press("g")
+            p.locator("#localFile").set_input_files({"name": kind + ".wav", "mimeType": "audio/wav",
+                                                     "buffer": wav_bytes(samples)})
+            p.wait_for_function('!importer.open || $("fileError").textContent')
+            self.assertFalse(p.locator("#fileError").text_content())
+            if kind == "steady":
+                self.assertAlmostEqual(p.evaluate("notes[0].vibrato"), 7.5, delta=.2)
+                self.assertAlmostEqual(p.evaluate("notes[0].depth"), 24, delta=3)
+            else:
+                self.assertEqual(p.evaluate("[notes[0].vibrato,notes[0].depth]"), [0, 0])
 
     def test_lead_mode_matches_python_and_exports_vibrato_depth(self):
         p = self.page

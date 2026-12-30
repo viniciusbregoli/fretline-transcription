@@ -6,11 +6,20 @@ import numpy as np
 
 from fretline.expression_benchmark import EXERCISES, boundaries, markers, pluck, score, shifted_boundaries
 from fretline.lead import LeadNote
-from fretline.quick_benchmark import evaluate, measure_motion
+from fretline.quick_benchmark import evaluate, measure_motion, pulses
 from fretline.spectrum import RATE
 
 
 class ExpressionBenchmarkTests(unittest.TestCase):
+    def test_pulse_benchmark_reports_rate_and_only_scores_constant_depth(self):
+        totals = pulses(446, trials=8)
+        self.assertGreater(totals["steady"]["matches"], 5)
+        self.assertIn("depth_error_cents", totals["steady"])
+        self.assertNotIn("depth_error_cents", totals["growing"])
+        self.assertIn("rate_error_hz", totals["growing"])
+        for kind in ("tremolo", "trill", "beating", "single"):
+            self.assertEqual(totals[kind], dict(clips=8, markers=0))
+
     def test_quick_motion_counts_missing_frames_and_aligns_a_late_pick(self):
         note = LeadNote(.12, 62, 3, .15, (62., None, 63.), 98, 0, 0)
         counts = Counter()

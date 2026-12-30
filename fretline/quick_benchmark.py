@@ -1,4 +1,4 @@
-"""Contrast short bends with fret changes at the same pitches and durations."""
+"""Contrast short bends and vibrato with other motions at the same pitches and durations."""
 
 import argparse
 from collections import Counter
@@ -17,6 +17,7 @@ from .polyphony import TimedNote
 from .spectrum import RATE
 
 EXAMPLES = ("bend", "release", "slide", "jump", "pick", "vibrato")
+PULSES = ("steady", "growing", "tremolo", "trill", "single", "beating")
 
 
 def render(kind, midi, steps, duration, saturated, rng):
@@ -96,15 +97,78 @@ def evaluate(seed, model=None, *, offset=0, pitches=(45, 52, 59, 62, 68, 76)):
     return results
 
 
+def pulse_train(kind, midi, rate, depth, phase, saturated, rng):
+    duration = rng.uniform(1.9, 2.35) / rate
+    t = np.arange(round(duration * RATE)) / RATE
+    pulse = np.sin(2 * np.pi * rate * t + phase)
+    if kind == "steady":
+        motion = depth * pulse
+    elif kind == "growing":
+        motion = depth * pulse * np.minimum(1.4, .15 + 1.7 * t / duration)
+    elif kind == "trill":
+        motion = (pulse > 0).astype(float)
+    elif kind == "single":
+        motion = depth * (1 - np.cos(2 * np.pi * t / duration))
+    else:
+        motion = np.zeros_like(t)
+
+    frequency = 440 * 2 ** ((midi - 69 + motion + rng.uniform(-.15, .15)) / 12)
+    x = waveform(t, frequency, rng)
+    if kind == "tremolo":
+        x *= 1 + .88 * pulse
+    elif kind == "beating":
+        x += waveform(t, frequency + rate, rng) * depth * 1.7
+    if saturated:
+        x = np.tanh(2 * x)
+    x *= np.clip((duration - t) / .016, 0, 1)
+    x = np.pad(.6 * x / abs(x).max(), RATE // 10)
+    x += rng.normal(0, rng.uniform(.0004, .007), len(x))
+    if rng.random() < .5:
+        lag = rng.integers(150, 820)
+        x[lag:] += rng.uniform(.07, .2) * x[:-lag]
+    return x, duration
+
+
+def pulses(seed, model=None, trials=256):
+    results = {kind: Counter() for kind in PULSES}
+    rng = np.random.default_rng(seed)
+    for trial in range(trials):
+        midi = int(rng.integers(44, 81))
+        rate, depth = rng.uniform(4, 8.2), rng.uniform(.11, .43)
+        phase, sound = rng.uniform(0, np.pi * 2), rng.integers(2 ** 32)
+        for kind, counts in results.items():
+            x, duration = pulse_train(kind, midi, rate, depth, phase, trial % 2, np.random.default_rng(sound))
+            if model is None:
+                string = int(np.flatnonzero((OPEN < midi) & (midi - OPEN <= 22))[0]) + 1
+                picks = [TimedNote(.1, midi, string, .1 + duration)]
+                notes = lead.track(x, picks, melody(x, picks))
+            else:
+                notes = lead.transcribe(x, RATE, model)
+            markers = [n for n in notes if n.vibrato]
+            counts.update(clips=1, markers=len(markers))
+            if kind in ("steady", "growing"):
+                hits = [n for n in markers if n.midi == midi and abs(n.time - .1) <= .050000001]
+                counts["matches"] += int(bool(hits))
+                if hits:
+                    counts["rate_error_hz"] += abs(hits[0].vibrato - rate)
+                    if kind == "steady":
+                        counts["depth_error_cents"] += abs(hits[0].depth - depth * 100)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=446)
+    parser.add_argument("--vibrato", action="store_true", help="Test short repeated pitch motion")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--model", type=Path, help="Run from audio instead of supplying a pick")
     source.add_argument("--high", action="store_true", help="Propose a pitch one semitone too high")
     args = parser.parse_args()
+    if args.high and args.vibrato:
+        parser.error("--high is only available for bends")
     model = load_model(args.model) if args.model else None
-    print(json.dumps(evaluate(args.seed, model, offset=int(args.high)), indent=2))
+    result = pulses(args.seed, model) if args.vibrato else evaluate(args.seed, model, offset=int(args.high))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
