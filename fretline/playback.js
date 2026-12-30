@@ -1,17 +1,21 @@
 // Both synthetic takes use the same pluck envelope so only intonation changes.
-function synthesize(expressive){
-  const rate=22050, count=Math.ceil(duration*rate),samples=new Float32Array(count);
+function synthesize(expressive,only=null){
+  const from=only===null?0:notes[only].t,until=only===null?duration:end(only);
+  const rate=22050, count=Math.ceil((until-from)*rate),samples=new Float32Array(count);
   notes.forEach((n,i)=>{
-    const start=Math.round(n.t*rate),stop=Math.min(count,Math.round(end(i)*rate));
+    if(only!==null&&only!==i)return;
+    const start=Math.round((n.t-from)*rate),stop=Math.min(count,Math.round((end(i)-from)*rate));
+    // Long releases and vibrato need to remain audible in both listening modes.
+    const decay=Math.min(2.9,3.2/Math.max(.01,end(i)-n.t));
     let phase=0,f=hz(n.midi);
     for(let k=start;k<stop;k++){
-      const t=(k-start)/rate,frame=k/rate/hop;
+      const t=(k-start)/rate,frame=(from+k/rate)/hop;
       if(expressive&&k%16===0){
         const m=pitchAt(i,Math.round(frame));
         if(m!=null&&Math.abs(m-n.midi)<=4)f+=.24*(hz(m)-f);
       }
       phase+=2*Math.PI*f/rate;
-      const envelope=Math.min(1,t*280,(stop-k)/rate*75)*Math.exp(-2.9*t);
+      const envelope=Math.min(1,t*280,(stop-k)/rate*75)*Math.exp(-decay*t);
       const overtone=(.44*Math.sin(2*phase)+.27*Math.sin(3*phase)+.1*Math.sin(5*phase))*Math.exp(-7*t);
       samples[k]+=envelope*(Math.sin(phase)+overtone);
     }
