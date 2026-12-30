@@ -8,6 +8,7 @@ import numpy as np
 
 from . import lead, player
 from .calibrate import calibrate
+from .curves import melody
 from .egipt_benchmark import open_strings
 from .fingering import Note
 from .idmt_benchmark import audio
@@ -19,6 +20,8 @@ SOURCE = ("EG-IPT by Marco Fiorini, Nicolas Brochec, Joakim Borg and Riccardo Pa
           "https://zenodo.org/records/15205644 · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/")
 CLIPS = ("bend-up-wholetone_120-08", "slide-wholetone_65-20",
          "bend-down-wholetone_123-08", "slide-wholetone_65-62")
+HIGH_E = ("bend-up-halftone_139-02", "slide-halftone_48-10",
+          "bend-down-halftone_157-02", "slide-halftone_48-76")
 START, SLOT = .12, 1.25
 
 
@@ -32,6 +35,31 @@ def direct(archive, clip, string):
     signal = signal * (.78 / np.max(abs(signal)))
     signal[-fade:] *= np.linspace(1, 0, fade)
     return signal
+
+
+def ear_pairs(archive, take):
+    # Keep each answer tied to a labelled recording, independent of later edits
+    # or the detector's choice. Only the high E needs more embedded audio.
+    pairs = []
+    for string, high in ((2, 71), (1, 70)):
+        for i, (first, last) in enumerate(((69, high), (high, 69))):
+            voices = []
+            for index in (2 * i, 2 * i + 1):
+                if string == 2:
+                    offset = round((START + index * SLOT) * RATE)
+                    signal = take[offset:offset + round(SLOT * RATE)]
+                    voice = dict(offset=offset, length=len(signal))
+                else:
+                    signal = direct(archive, HIGH_E[index], string)
+                    voice = dict(audio=player.audio_uri(signal, RATE))
+                pitch = melody(signal, [])
+                # Omit edge windows that cross the pick or the artificial fade.
+                stop = np.flatnonzero(abs(signal) > 1e-4)[-1] / (RATE // 100) - 4
+                voice["curve"] = [round(float(m), 3) if 2 <= k < stop and 68.5 < m < high + .5 else None
+                                  for k, m in enumerate(pitch)]
+                voices.append(voice)
+            pairs.append(dict(string=string, start=first, end=last, voices=voices))
+    return pairs
 
 
 def phrase(archive):
@@ -60,11 +88,13 @@ def study(archive, model):
         data.update(part=name, versions=versions, referenceName="EG-IPT",
                     grid=dict(bpm=96, beats=4, anchor=START),
                     credit="Four B string takes at 16 kHz, level matched, faded and spaced two beats apart. "
-                           "Six separate open strings set the second tab’s calibration. " + SOURCE)
+                           "Six separate open strings set the second tab’s calibration. "
+                           "The ear exercise adds four high E takes with the same processing. " + SOURCE)
         tabs.append(data)
     first, second = tabs
     del second["audio"], second["peaks"]
     first["partner"] = second
+    first["ear"] = ear_pairs(archive, take)
     return first
 
 

@@ -12,7 +12,7 @@ if($("libraryData")){
     vibrato:["Pitch transfer","Borrow vibrato","Preview the study’s vibrato on the opening bend. Press 1 or 2 to compare, Enter to keep it.",borrow],
     unison:["Two ringing strings","Loop the bend","Hear the strings separately with 4 and 5. Press 1 to return to the recording.",()=>{cueBend();play()}],
     position:["Two transcriptions","Switch model","Press H to pluck the current fret. R switches tabs at the same instant.",switchPart],
-    strings:["Bend or slide","Switch tab","Compare the two climbs, then the two descents. R changes the string estimate without moving the playhead.",switchPart],
+    strings:["Bend or slide"],
     duet:["Solo with rhythm","Play both parts","Follow the solo over the rhythm guitar. R changes which tab you read.",playBoth],
     backing:["Rhythm with solo","Play both parts","Read the chords with the solo playing. Press 4 to hear the other part alone.",playBoth]
   };
@@ -62,7 +62,7 @@ if($("libraryData")){
     $("libraryOpen").hidden=false;
     commands.push(["/","Switch study or local take",show,"libraryOpen"]);
     const lesson=lessons[active.lesson];
-    $("lesson").hidden=!lesson||active.lesson==="unison"&&!song.cue;
+    $("lesson").hidden=!lesson?.[1]||active.lesson==="unison"&&!song.cue;
     if(active.lesson==="vibrato"){
       // Keep the original source and destination across additions, moves and undo.
       const [first,donor]=active.phrase??=notes.slice(0,2);

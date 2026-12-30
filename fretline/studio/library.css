@@ -1,9 +1,5 @@
-#libraryOpen,#tryLesson,#inputGuitar{min-height:30px;padding:5px 9px;font-size:12px}
+#libraryOpen,#inputGuitar{min-height:30px;padding:5px 9px;font-size:12px}
 #libraryOpen{background:#1b2420;color:var(--mint);border-color:#415c4e}
-#lesson{color:var(--low);font-size:13px;margin:0 0 10px;gap:6px 12px;padding:7px 0;border-block:1px solid var(--line)}
-#lesson span{flex:1 1 210px}
-#tryLesson{color:var(--mint);background:#1c3027;border-color:#446450}
-#tryLesson kbd{color:inherit;border-color:#45654e}
 #library{width:min(490px,94%);padding:14px 19px}
 #library .row{justify-content:flex-start;gap:12px}
 #library h2{margin-right:auto;font-size:19px}

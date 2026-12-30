@@ -134,7 +134,7 @@ def document(data, model=None, *, bank=None, library=None):
 
     template = Path(__file__).with_name("player.html").read_text()
     template = embed(template, model, library=library)
-    for panel in ("shape", "note"):
+    for panel in ("shape", "note", "ear"):
         for token, extension in (("STYLE", "css"), ("DIALOG", "html"), ("EDITOR", "js")):
             content = Path(__file__).with_name(f"{panel}.{extension}").read_text()
             template = template.replace(f"__{panel.upper()}_{token}__", content)

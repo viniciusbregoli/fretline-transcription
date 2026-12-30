@@ -118,6 +118,7 @@ dialog button{width:100%;justify-content:space-between;border:none;background:no
 #tone button{font-size:12px;min-height:30px;padding:5px 9px}
 #tone button[aria-pressed=true]{background:#1c2821;color:var(--mint);border-color:#415f4e}
 __PRACTICE_STYLE__
+__EAR_STYLE__
 __SHAPE_STYLE__
 __NOTE_STYLE__
 __SHEET_STYLE__
@@ -244,6 +245,7 @@ __SHEET_STYLE__
 </footer>
 <p id="credit" hidden></p>
 __PRACTICE_DIALOG__
+__EAR_DIALOG__
 __SHAPE_DIALOG__
 __NOTE_DIALOG__
 __SHEET_DIALOG__
@@ -766,7 +768,14 @@ function configureRecording(){
 
   commands.length=baseCommands;
   song.cue=pairCue();
+  $("lesson").hidden=true;
   library?.configure();
+  if(earPairs()){
+    $("lesson").hidden=false;
+    $("listenFor").textContent="Compare the two climbs, then the two descents. R changes the tab at the same instant.";
+    $("tryLesson").firstElementChild.textContent="Bend or slide?";
+    commands.push(["0","Test your ear on bends and slides",openEar,"tryLesson"]);
+  }
   $("tone").hidden=!bank&&!song.lead;
   $("electric").hidden=$("pluck").hidden=!bank;
   $("takeSound").hidden=!song.lead;
@@ -904,15 +913,16 @@ function switchPart(){
 }
 
 __IMPORT_AUDIO__
+__EAR_EDITOR__
 __SHAPE_EDITOR__
 __NOTE_EDITOR__
 __SHEET__
 const dialog=$("commands"),search=$("search");
 let focusBeforeDialog;
-dialog.onclose=()=>{if(!$("import").open&&!library?.open)focusBeforeDialog?.focus()};
+dialog.onclose=()=>{if(!$("import").open&&!library?.open&&!ear.open)focusBeforeDialog?.focus()};
 function list(){
   $("actions").replaceChildren();
-  const available=library?.open?library.actions():notePanel.open?noteActions():sheet.open?sheetActions():shape.open?shapeActions():
+  const available=ear.open?earActions():library?.open?library.actions():notePanel.open?noteActions():sheet.open?sheetActions():shape.open?shapeActions():
     canImport&&practice.open?practiceActions():commands;
   for(const [key,title,action] of available){
     const label=typeof title==="function"?title():title;
@@ -940,7 +950,7 @@ document.addEventListener("keydown",e=>{
     if(e.key==="Escape"){e.preventDefault();dialog.close()}
     return;
   }
-  if(shape.open||notePanel.open||sheet.open||library?.open||canImport&&practice.open)return;
+  if(ear.open||shape.open||notePanel.open||sheet.open||library?.open||canImport&&practice.open)return;
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;
   if(canImport&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="o"){
     e.preventDefault();openRecording();return;
