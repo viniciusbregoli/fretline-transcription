@@ -60,17 +60,42 @@ def chord_shapes(indices, playable, strength):
     return chosen, shapes
 
 
-def fingering(frames, pitches, strength, strings, weight=1.25, open_cost=0.5, window=1):
+def release_frames(activity, frames, pitches):
+    """Find the first two quiet frames before considering reuse of a string."""
+    quiet = activity < 0.8
+    ends = np.full(activity.shape, len(activity), dtype=int)
+    ends[:-1] = np.where(quiet[:-1] & quiet[1:], np.arange(len(quiet) - 1)[:, None], len(activity))
+    np.minimum.accumulate(ends[::-1], axis=0, out=ends[::-1])
+    return ends[np.minimum(frames + 2, len(activity) - 1), pitches]
+
+
+def fingering(frames, pitches, strength, strings, weight=1.25, open_cost=0.5, window=1,
+              *, releases=None, groups=None, calibrated=False):
     """Choose one hand position per chord, with a separate string per note."""
     costs = position_costs(pitches)
     costs = np.where((pitches[:, None] == OPEN)[:, None, :], open_cost, costs)
     costs -= weight * strings[:, None, :]
     playable = np.isfinite(costs[:, 0, :])
+    groups = frames if groups is None else groups
+    # With a profile, let a run of strong votes move the hand across the
+    # neck. Beyond a five-fret shift the player already has to reposition.
+    move = 0.75 * np.minimum(MOVE, 5) if calibrated else MOVE
+    bias = (0.04 if calibrated else 0.01) * HANDS
     best = np.zeros(len(HANDS))
+    held = np.full((len(HANDS), 6), -1, dtype=int)
     back = []
     start = 0
     while start < len(frames):
-        stop = np.searchsorted(frames, frames[start] + window, side="right")
+        stop = np.searchsorted(groups, groups[start] + window, side="right")
+        transitions = best + move
+        previous = transitions.argmin(axis=1)
+        # Keep one history per hand position. A different pitch on a ringing
+        # string would cut it short, but a repeated pick is free to reuse it.
+        held = held[previous]
+        if releases is not None:
+            overlap = releases[held] - frames[start:stop, None, None] - 1
+            different = (held >= 0) & (pitches[held] != pitches[start:stop, None, None])
+            costs[start:stop] += 0.25 * overlap.clip(0, 6) * different
         if stop == start + 1:
             indices = [start]
             local = costs[start].min(axis=1)
@@ -80,9 +105,9 @@ def fingering(frames, pitches, strength, strings, weight=1.25, open_cost=0.5, wi
             alternatives = costs[indices, :, shapes].sum(axis=1)
             choices = shapes[alternatives.argmin(axis=0)]
             local = alternatives.min(axis=0)
-        transitions = best + MOVE
-        back.append((indices, choices, transitions.argmin(axis=1)))
-        best = local + 0.01 * HANDS + transitions.min(axis=1)
+        held[np.arange(len(HANDS))[:, None], choices] = indices
+        back.append((indices, choices, previous))
+        best = local + bias + transitions.min(axis=1)
         start = stop
     assignment = np.zeros(len(frames), dtype=int)
     hand = best.argmin()
@@ -96,9 +121,9 @@ def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None,
     frames, p, strength, strings, activity = candidates(logits, duration, threshold)
     pitches = PITCHES[p]
     groups = double_stops.pair_frames(frames, pitches, activity) if pairs else frames
-    if profile is None and examples is None:
-        assignment = fingering(groups, pitches, strength, strings)
-    else:
+    releases = release_frames(activity, frames, p)
+    calibrated = profile is not None or examples is not None
+    if calibrated:
         if samples is None:
             raise ValueError("A string profile needs the 16 kHz waveform")
         if profile is not None:
@@ -106,7 +131,9 @@ def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None,
         else:
             spacing = string_probabilities(samples, frames, pitches, examples)
         # The network still helps where a muted pluck has few measurable peaks.
-        assignment = fingering(groups, pitches, strength, 3 * spacing + 0.5 * strings, weight=1)
+        strings = 3 * spacing + 0.5 * strings
+    assignment = fingering(frames, pitches, strength, strings, weight=1 if calibrated else 1.25,
+                           releases=releases, groups=groups, calibrated=calibrated)
     notes = []
     free_until = [duration] * 6
     for i in reversed(range(len(frames))):
@@ -115,12 +142,9 @@ def decode(logits, duration, threshold=THRESHOLD, *, samples=None, profile=None,
             continue
         frame = int(frames[i])
         onset = frame * STEP
-        # Ignore a single quiet frame and end a note before reusing its string.
         end = free_until[string - 1]
-        quiet = activity[frame + 2:int(np.ceil(end / STEP)) + 1, p[i]] < 0.8
-        releases = np.flatnonzero(quiet[:-1] & quiet[1:])
-        if len(releases):
-            end = min(end, (frame + 2 + int(releases[0])) * STEP)
+        if releases[i] < len(activity):
+            end = min(end, int(releases[i]) * STEP)
         notes.append(TimedNote(onset, int(pitches[i]), string, end))
         free_until[string - 1] = onset
     return notes[::-1]

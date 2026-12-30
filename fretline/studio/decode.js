@@ -48,16 +48,24 @@ function shapes(group,tuning){
   return {chosen,possible};
 }
 
-function assign(events,tuning,weight=1.25){
+function assign(events,tuning,weight=1.25,calibrated=false){
   const back=[];
   let costs=new Float64Array(19);
+  let held=Array.from({length:19},()=>Array(6));
   for(let i=0;i<events.length;){
     let stop=i+1;
     while(stop<events.length&&(events[stop].frame<=events[i].frame+1||events[stop].withPrevious))stop++;
     const {chosen,possible}=shapes(events.slice(i,stop),tuning);
-    const fingers=[],previous=new Uint8Array(19),next=new Float64Array(19);
+    const fingers=[],previous=new Uint8Array(19),next=new Float64Array(19),ringing=[];
     for(let h=0;h<19;h++){
       const hand=h+1;
+      let move=Infinity;
+      for(let prev=0;prev<19;prev++){
+        const distance=Math.abs(h-prev);
+        const cost=costs[prev]+(calibrated ? .75*Math.min(5,distance) : distance);
+        if(cost<move){move=cost;previous[h]=prev}
+      }
+      const last=held[previous[h]].slice();
       let best=Infinity;
       for(const strings of possible){
         let sum=0;
@@ -65,19 +73,19 @@ function assign(events,tuning,weight=1.25){
           const n=chosen[k],s=strings[k],fret=n.midi-tuning[s];
           const stretch=Math.max(hand-fret,fret-hand-3);
           const reach=fret===0?.5:stretch<=0?0:stretch===1?1:2.5+.01*Math.abs(hand-fret);
-          sum+=reach-weight*n.strings[s];
+          const prior=last[s];
+          const overlap=prior?.release>n.frame+1&&prior.midi!==n.midi?prior.release-n.frame-1:0;
+          sum+=reach-weight*n.strings[s]+.25*Math.min(6,overlap);
         }
         if(sum<best){best=sum;fingers[h]=strings}
       }
-      let move=Infinity;
-      for(let prev=0;prev<19;prev++){
-        const cost=costs[prev]+Math.abs(h-prev);
-        if(cost<move){move=cost;previous[h]=prev}
-      }
-      next[h]=best+.01*hand+move;
+      for(let k=0;k<chosen.length;k++)last[fingers[h][k]]=chosen[k];
+      ringing.push(last);
+      next[h]=best+(calibrated ? .04 : .01)*hand+move;
     }
     back.push({chosen,fingers,previous});
     costs=next;
+    held=ringing;
     i=stop;
   }
   let h=costs.indexOf(Math.min(...costs));
@@ -93,18 +101,24 @@ function decode(logits,model,duration,mono,pairs=false){
   if(pairs)pairFrames(events,logits,model.position.length*8);
   if(model.profile)applyProfile(mono,events,model.profile);
   else if(model.stringProfiles)automaticStrings(mono,events,model.stringProfiles,model.openStrings);
-  assign(events,model.openStrings,model.profile||model.stringProfiles?1:1.25);
-  const free=Array(6).fill(duration),notes=[],row=model.position.length*8;
-  for(let i=events.length-1;i>=0;i--){
-    const {string,midi,frame,bin}=events[i];
-    if(!string)continue;
-    let end=free[string-1];
-    for(let j=frame+2;j*step<end&&j+1<logits.length/row;j++){
+  const row=model.position.length*8,frames=logits.length/row;
+  for(const event of events){
+    const {frame,bin}=event;
+    event.release=frames;
+    for(let j=frame+2;j+1<frames;j++){
       if(sigmoid(logits[j*row+bin+1])<.8&&sigmoid(logits[(j+1)*row+bin+1])<.8){
-        end=j*step;
+        event.release=j;
         break;
       }
     }
+  }
+  const calibrated=!!(model.profile||model.stringProfiles);
+  assign(events,model.openStrings,calibrated?1:1.25,calibrated);
+  const free=Array(6).fill(duration),notes=[];
+  for(let i=events.length-1;i>=0;i--){
+    const {string,midi,frame,release}=events[i];
+    if(!string)continue;
+    const end=release<frames?Math.min(free[string-1],release*step):free[string-1];
     notes.push({t:frame*step,end,midi,string,fret:midi-model.openStrings[string-1]});
     free[string-1]=frame*step;
   }
