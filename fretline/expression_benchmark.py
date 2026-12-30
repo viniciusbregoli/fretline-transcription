@@ -2,17 +2,15 @@
 
 import argparse
 from collections import Counter
-import io
 import json
 from pathlib import Path
-import warnings
-from zipfile import ZipFile
 
 import numpy as np
 
 from . import lead, player, polyphony
 from .network import load_model
-from .spectrum import RATE, resample
+from .spectrum import RATE
+from .techs import recording
 
 # Name, bend height in cents, vibrato rate, half swing in cents, release.
 EXERCISES = [
@@ -92,22 +90,6 @@ def controlled(model):
                 for mode, notes in predictions(samples, model):
                     totals[mode].update(score(midi, exercise, truth, notes))
     return totals
-
-
-def recording(root, guitarist, source, name):
-    from scipy.io import wavfile
-
-    group = "singlenotes" if name == "allsinglenotes" else "techniques"
-    stem = f"{guitarist}_{group}"
-    with ZipFile(root / (stem + ".zip")) as archive, warnings.catch_warnings():
-        warnings.filterwarnings("ignore", "Chunk \\(non-data\\) not understood", wavfile.WavFileWarning)
-        path = f"{stem}/audio/{source}/{source}_{name}.wav"
-        rate, samples = wavfile.read(io.BytesIO(archive.read(path)))
-    if samples.dtype.kind == "i":
-        samples = samples.astype(np.float32) / float(-np.iinfo(samples.dtype).min)
-    if samples.ndim == 2:
-        samples = samples.mean(axis=1)
-    return resample(samples, rate)
 
 
 def markers(samples, model):
