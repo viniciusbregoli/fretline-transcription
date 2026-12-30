@@ -246,6 +246,146 @@ class PlayerBrowserTests(unittest.TestCase):
         p.wait_for_function('takeSound && mode==="curve"')
         np.testing.assert_array_equal(render("reopened.wav"), half)
 
+    def test_note_preview_moves_a_pick_past_another_and_reassigns_reference_matches(self):
+        self.notes = [TimedNote(.1, 57, 4, .4), TimedNote(.5, 69, 2, .8)]
+        self.reference = [Note(.1, 57, 4), Note(.5, 69, 1), Note(.7, 58, 3)]
+        self.open_example()
+        p = self.page
+        initial = p.evaluate("notes")
+        p.keyboard.press(".")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "noteAdd")
+        p.keyboard.press("ArrowUp")
+        p.locator("#noteTime").fill("0.69")
+        p.keyboard.press("Tab")
+        p.keyboard.press("ArrowRight")
+        p.keyboard.press("p")
+        p.wait_for_function("!correcting.media.paused")
+        self.assertEqual(p.evaluate("notes"), initial)
+        self.assertEqual(p.evaluate("correcting.draft.midi"), 58)
+        p.keyboard.press("Escape")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "noteOpen")
+        self.assertFalse(p.evaluate("hasEdits()"))
+        for key in [".", "ArrowUp", *(["Shift+ArrowRight"] * 6), "Control+k"]:
+            p.keyboard.press(key)
+        p.locator("#search").fill("apply this change")
+        p.keyboard.press("Enter")
+        self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi])"), [[.5, 69], [.7, 58]])
+        self.assertEqual(p.evaluate("song.reference.map(n=>n?.string)"), [1, 3])
+        self.assertEqual(p.evaluate("current(audio.currentTime)"), 1)
+        self.assertEqual(p.locator("#changes").text_content(), "1 edit")
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("notes"), initial)
+        self.assertFalse(p.evaluate("hasEdits()"))
+        self.assertEqual(p.evaluate("song.reference.map(n=>n?.string)"), [4, 1])
+        p.keyboard.press("Control+Shift+z")
+        p.keyboard.press("e")
+        p.keyboard.press("3")
+        self.assertTrue(p.evaluate("$('jump').disabled===false && notes[1].string===3"))
+        for key in ["Control+z", "Control+z"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("notes"), initial)
+
+    def test_add_and_delete_protect_the_string_and_survive_save_and_export(self):
+        self.open_motion()
+        p = self.page
+        p.set_viewport_size(dict(width=320, height=620))
+        initial = p.evaluate("notes")
+        for key in ["k", "+", "4"]:
+            p.keyboard.press(key)
+        self.assertTrue(p.evaluate("notePanel.scrollWidth<=notePanel.clientWidth"))
+        self.assertIn("in use", p.locator("#noteHint").text_content())
+        self.assertTrue(p.locator("#noteApply").is_disabled())
+        p.keyboard.press("g")
+        self.assertAlmostEqual(p.evaluate("correcting.draft.t"), .51)
+        p.locator("#noteFret").fill("23")
+        p.keyboard.press("Enter")
+        self.assertTrue(p.locator("#noteApply").is_disabled())
+        p.locator("#noteFret").fill("5")
+        p.keyboard.press("Enter")
+        self.assertEqual(p.evaluate("notes.map(n=>n.midi)"), [57, 55, 64])
+        self.assertEqual(p.evaluate("notes[1].curve"), [55] * 25)
+        for key in ["j", ".", "Delete", "Escape"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("notes.length"), 3)
+        for key in [".", "Delete", "Enter"]:
+            p.keyboard.press(key)
+        after = p.evaluate("notes")
+        self.assertEqual([n["midi"] for n in after], [55, 64])
+        self.assertEqual(p.evaluate("last"), 1)
+        self.assertEqual(p.locator("#changes").text_content(), "2 edits")
+        self.assertEqual(self.download("m", "moved.mid").read_bytes(), performance(dict(notes=after, hop=.01)))
+        with self.download("t", "tab.csv").open() as tab:
+            self.assertEqual([row["onset_s"] for row in csv.DictReader(tab)], ["0.51", "0.6"])
+        with self.download("c", "pitch.csv").open() as pitch:
+            self.assertEqual({row["midi"] for row in csv.DictReader(pitch)}, {"55", "64"})
+        saved = self.download("Control+s", "rewrite.html")
+        for key in ["Control+z", "Control+z"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("notes"), initial)
+        self.assertFalse(p.evaluate("hasEdits()"))
+        p.goto(saved.as_uri())
+        self.assertEqual(p.evaluate("notes"), after)
+        self.assertFalse(p.evaluate("hasEdits()"))
+        for key in [".", "Delete", "Enter", ".", "Delete"]:
+            p.keyboard.press(key)
+        self.assertTrue(p.locator("#noteDelete").is_disabled())
+        self.assertEqual(p.evaluate("notes.length"), 1)
+
+    def test_timing_and_pitch_edits_replay_the_original_pluck_at_the_new_time(self):
+        offset = np.minimum(2, np.arange(RATE) / (RATE / 8))
+        source = np.r_[pluck(offset), pluck(np.zeros(RATE))]
+        data = recording_data(source, RATE, [
+            LeadNote(.1, 69, 1, 1.1, tuple(69 + offset[::160]), 200, 0, 0),
+            LeadNote(1.3, 69, 1, 2.3, (69,) * 100, 0, 0, 0),
+        ], "Move")
+        path = self.root / "move.html"
+        path.write_text(document(data))
+        p = self.page
+        p.goto(path.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        for key in ["x", "h", "Enter", ".", "ArrowUp", "Shift+ArrowRight"]:
+            p.keyboard.press(key)
+        p.locator("#noteLength").fill("0.65")
+        p.keyboard.press("Enter")
+        p.keyboard.press("z")
+        p.wait_for_function("takeSound && mode==='curve' && audio.readyState>=2")
+        note = p.evaluate("notes[0]")
+        self.assertEqual((note["midi"], note["t"], note["end"]), (70, .2, .85))
+        self.assertEqual((note["curve"][-1], note["measured"]["curve"][-1]), (71, 72))
+        self.assertEqual(note["played"]["curve"], data["notes"][0]["curve"])
+        self.assertEqual(len(note["levels"]), 65)
+        original = (source * 32767).astype("<i2") / 32768
+
+        def render(name):
+            samples, rate = read_audio(str(self.download("w", name)))
+            self.assertEqual(rate, RATE)
+            return samples
+
+        def pitch(samples):
+            hz = np.median([f.hz for f in track_pitch(samples, RATE) if .47 < f.time < .7])
+            return 69 + 12 * np.log2(hz / 440)
+
+        edited = render("move.wav")
+        self.assertAlmostEqual(pitch(edited), 71, delta=.025)
+        np.testing.assert_array_equal(edited[round(1.2 * RATE):], original[round(1.2 * RATE):])
+        self.assertEqual(np.max(abs(edited[round(.12 * RATE):round(.19 * RATE)])), 0)
+        self.assertEqual(np.max(abs(edited[round(.87 * RATE):RATE])), 0)
+        p.keyboard.press("2")
+        self.assertAlmostEqual(pitch(render("straight.wav")), 70, delta=.025)
+        for key in ["3", ".", "Delete", "Enter"]:
+            p.keyboard.press(key)
+        self.assertEqual(np.max(abs(render("delete.wav")[round(.12 * RATE):RATE])), 0)
+        p.keyboard.press("Control+z")
+        np.testing.assert_array_equal(render("restore.wav"), edited)
+        saved = self.download("Control+s", "move-saved.html")
+        for key in ["Control+z", "Control+z"]:
+            p.keyboard.press(key)
+        np.testing.assert_array_equal(render("undo.wav"), original)
+        p.goto(saved.as_uri())
+        p.keyboard.press("z")
+        p.wait_for_function("takeSound && mode==='curve'")
+        np.testing.assert_array_equal(render("reopen.wav"), edited)
+
     def test_edit_undo_and_reference_navigation(self):
         p = self.page
         p.keyboard.press("e")
