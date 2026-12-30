@@ -122,6 +122,57 @@ class StudioTests(unittest.TestCase):
         self.page.goto(path.as_uri())
         self.page.wait_for_function("audio.readyState>=2")
 
+    def test_bend_and_slide_exercise_hides_answers_and_replays_only_misses(self):
+        data = fixture()
+        partner = data["partner"]
+        del partner["audio"], partner["peaks"]
+        for tab in (data, partner):
+            tab.update(versions=["Solo", "Rhythm"], referenceName="EG-IPT")
+        data["ear"] = [dict(string=2, start=69, end=71,
+                            voices=[dict(offset=0, length=RATE // 2, curve=[69] * 50),
+                                    dict(audio=data["audio"], curve=[71] * 50)])]
+        self.open_library([("strings", data)])
+        p = self.page
+        press = p.keyboard.press
+        for key in ("/", "3", "r"):
+            press(key)
+        previous = p.evaluate("document.activeElement.id")
+        press("0")
+        p.wait_for_function("listening?.media.readyState>=2")
+        self.assertTrue(p.evaluate("ear.open && audio.paused"))
+        self.assertEqual(p.evaluate("document.activeElement.id"), "earReplay")
+        self.assertIsNone(p.locator("#earBend").get_attribute("aria-pressed"))
+        self.assertFalse(p.locator("#earNext").is_visible())
+        press("h")
+        self.assertEqual(p.evaluate("listening.media.playbackRate"), .5)
+        press("Control+k")
+        p.locator("#search").fill("slide")
+        self.assertIsNone(p.evaluate("listening.deck[0].choice"))
+        press("Escape")
+        press("s")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "earNext")
+        press("b")
+        p.wait_for_function("listening.media.readyState>=2 && listening.media.src.startsWith('blob:')")
+        self.assertEqual(p.evaluate("listening.deck[0].choice"), 1)
+        press("n")
+        press("s")
+        self.assertEqual(p.locator("#earScore").text_content(), "1 of 2 correct")
+        press("m")
+        self.assertEqual(p.evaluate("listening.deck.length"), 1)
+        self.assertFalse(p.locator("#earMisses").is_visible())
+        press("b")
+        self.assertEqual(p.locator("#earScore").text_content(), "1 of 1 correct")
+        self.assertFalse(p.locator("#earMisses").is_visible())
+        press("n")
+        self.assertEqual(p.evaluate("listening.deck.length"), 2)
+        press("Escape")
+        self.assertIsNone(p.evaluate("listening"))
+        self.assertEqual(p.evaluate("document.activeElement.id"), previous)
+        for key in ("/", "1", "0"):
+            press(key)
+        self.assertTrue(p.evaluate("shape.open && !ear.open"))
+
+
     def test_library_previews_vibrato_and_preserves_edits_per_piece_and_part(self):
         self.open_library()
         p = self.page

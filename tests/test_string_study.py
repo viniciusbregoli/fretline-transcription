@@ -26,6 +26,20 @@ class StringStudyTests(unittest.TestCase):
             with patch.object(study, "audio", return_value=signal), self.assertRaises(ValueError):
                 study.phrase(None)
 
+    def test_ear_exercise_reuses_the_b_string_and_pairs_equal_intervals(self):
+        with (patch.object(study, "audio", return_value=np.ones(RATE)) as read,
+              patch.object(study, "melody", return_value=[69, 69, 69.4, np.nan, 84, 70])):
+            pairs = study.ear_pairs(None, np.ones(6 * RATE))
+        self.assertEqual(read.call_count, 4)
+        self.assertEqual([(p["string"], p["start"], p["end"]) for p in pairs],
+                         [(2, 69, 71), (2, 71, 69), (1, 69, 70), (1, 70, 69)])
+        for pair in pairs:
+            for voice in pair["voices"]:
+                self.assertEqual("audio" in voice, pair["string"] == 1)
+                self.assertEqual(voice["curve"], [None, None, 69.4, None, None, 70])
+        self.assertEqual(pairs[1]["voices"][0]["offset"], round(2.62 * RATE))
+
+
     def test_only_the_second_tab_receives_the_open_string_profile(self):
         def positions(s):
             return [LeadNote(start, midi, s, start + .4, (midi,) * 40, 0, 0, 0)
