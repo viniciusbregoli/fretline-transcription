@@ -10,6 +10,8 @@ For one note at a time, press **G** to open [lead guitar mode](docs/lead.md). It
 
 To practice a bend, select the note and press **F**. Press **1** to hear the recording, **2** to hear the note at a fixed pitch, then **N** to play your version or **O** to open one. [Pitch practice](docs/practice.md) lines up the picks and shows where your pitch and timing differ. **Esc** returns to the tab.
 
+In a [sampled guitar studio](docs/electric.md), press **H** to hear the selected fret and **E** to move it to another string. **Q** switches the playback instrument. **W** exports a WAV of the tab. Lead replay follows the recorded dynamics and the MIDI file includes the estimated picking strength.
+
 To play into the studio, press **N**, then **Space** to request microphone or interface access. The tuner shows the nearest note and its deviation in cents. The studio records mono without playing the input through the speakers. Press **Space** to stop and release the input. Listen back, press **W** to save the unprocessed PCM WAV, **T** to transcribe or **N** to start over. **Esc** during recording discards the take. A browser that blocks local microphone access can still open a recording with **O**.
 
 For more accurate string choices, record the six open strings separately in one take. Start at low E, let each ring for a second, and mute it before the next. Press **I** to load that take, then **O** to transcribe a performance on the same guitar. A saved copy keeps six measurements and leaves out the calibration audio. Press **I** again to clear or replace the profile. Calibration affects future imports. See [how to measure a guitar](docs/calibration.md) for the CLI and evaluation.
