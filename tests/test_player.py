@@ -1,0 +1,63 @@
+import base64
+import io
+import json
+import struct
+import unittest
+import wave
+
+import numpy as np
+
+from fretline.fingering import Note
+from fretline.midi import performance, variable_length
+from fretline.motion import motion
+from fretline.player import compare, render
+from test_fretline import RATE, tone
+
+
+class MotionTests(unittest.TestCase):
+    def test_sustained_bend_and_vibrato(self):
+        t = np.arange(100) / 100
+        rise, rate = motion(200 * np.clip((t - 0.15) / 0.35, 0, 1), 0.01)
+        self.assertEqual((rise, rate), (200, 0))
+        rise, rate = motion(30 * np.sin(2 * np.pi * 6 * t), 0.01)
+        self.assertEqual(rise, 0)
+        self.assertAlmostEqual(rate, 6, delta=0.15)
+
+    def test_gaps_and_jumps_are_not_bends(self):
+        for curve in [np.zeros(100), np.r_[np.zeros(30), np.nan, np.full(30, 200)],
+                      np.r_[np.zeros(30), np.full(30, 200)], np.array([30, 60])]:
+            self.assertEqual(motion(curve, 0.01), (0, 0))
+
+
+class PlayerTests(unittest.TestCase):
+    def test_midi_timing_and_wheel_reset(self):
+        self.assertEqual(variable_length(128), bytes([129, 0]))
+        notes = [{"t": 0, "midi": 69}, {"t": 0.2, "midi": 67}]
+        midi = performance(dict(notes=notes, duration=0.4, hop=0.01, pitch=[71] * 20 + [None] * 20))
+        self.assertEqual(midi[:4], b"MThd")
+        self.assertEqual(struct.unpack(">I", midi[18:22])[0], len(midi) - 22)
+        self.assertIn(bytes([20, 0xe0, 0, 96]), midi)
+        self.assertIn(bytes([0x80, 69, 0, 0, 0xe0, 0, 64, 0, 0x90, 67, 92]), midi)
+        self.assertTrue(midi.endswith(bytes([0xff, 0x2f, 0])))
+
+    def test_self_contained_document_with_untrusted_filename(self):
+        title = "a</script><script>alert(1)</script>"
+        text = render(tone(), RATE, [Note(0.1, 57, 4)], title)
+        self.assertNotIn(title, text)
+        song, _ = json.JSONDecoder().raw_decode(text.split("const song=", 1)[1])
+        self.assertEqual(song["title"], title)
+        self.assertEqual(song["notes"][0]["fret"], 7)
+        self.assertEqual(len(song["pitch"]), 100)
+        self.assertEqual(base64.b64decode(song["midi"])[:4], b"MThd")
+        with wave.open(io.BytesIO(base64.b64decode(song["audio"].split(",")[1]))) as wav:
+            self.assertEqual(wav.getnframes(), RATE)
+
+    def test_reference_is_used_once_per_pitch(self):
+        notes = [Note(0.0, 59, 3), Note(0.04, 59, 3), Note(0.4, 57, 3)]
+        reference = [Note(0.01, 62, 3), Note(0.01, 59, 4), Note(0.3, 57, 3)]
+        self.assertEqual(compare(notes, reference), [dict(string=4, fret=9), None, None])
+        self.assertEqual(len(reference), 3)
+
+    def test_no_notes(self):
+        with self.assertRaisesRegex(ValueError, "No guitar notes"):
+            render(np.zeros(RATE), RATE, [], "Silence")
