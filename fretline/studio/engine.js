@@ -1,0 +1,61 @@
+function resample(input,rate){
+  if(rate===sampleRate)return input;
+  if(rate<sampleRate)throw new Error("Use audio sampled at 16 kHz or higher.");
+  function gcd(a,b){return b?gcd(b,a%b):a}
+  const divisor=gcd(rate,sampleRate);
+  const up=sampleRate/divisor,down=rate/divisor,radius=Math.ceil(8*down/up);
+  const sinc=x=>x===0?1:Math.sin(Math.PI*x)/(Math.PI*x);
+  const kernels=array(up,p=>{
+    const taps=array(2*radius+1,i=>{
+      const u=(p/up+radius-i)*up/down;
+      return Math.abs(u)<8?sinc(u)*sinc(u/8):0;
+    });
+    const sum=taps.reduce((a,b)=>a+b,0);
+    return Float32Array.from(taps,x=>x/sum);
+  });
+  const result=new Float32Array(Math.ceil(input.length*up/down));
+  for(let t=0;t<result.length;t++){
+    const first=Math.floor(t*down/up)-radius,taps=kernels[(t*down)%up];
+    let total=0;
+    for(let i=0;i<taps.length;i++)total+=(input[first+i]??0)*taps[i];
+    result[t]=total;
+  }
+  return result;
+}
+
+function envelope(samples){
+  const count=Math.min(1600,samples.length);
+  const size=Math.floor(samples.length/count),extra=samples.length%count;
+  let offset=0;
+  return array(count,i=>{
+    let max=0;
+    const end=offset+size+(i<extra?1:0);
+    while(offset<end)max=Math.max(max,Math.abs(samples[offset++]));
+    return Math.round(max*10000)/10000;
+  });
+}
+
+function transcribe(samples,rate,model,progress){
+  progress("Reading audio",.02);
+  const duration=samples.length/rate;
+  if(!Number.isFinite(duration)||duration<.1)throw new Error("Choose a longer recording.");
+  const mono=resample(samples,rate);
+  progress("Measuring overtones",.08);
+  const features=spectrum(mono,model);
+  const scores=predict(features,model,f=>progress("Finding notes",.19+.6*f));
+  const notes=decode(scores,model,duration);
+  if(!notes.length)throw new Error("No guitar notes detected. Try a louder, isolated guitar take.");
+  progress("Following pitch on each string",.82);
+  const performance=track(mono,notes);
+  progress("Preparing playback",.98);
+  return {duration,hop:.01,pitch:[],peaks:envelope(samples),notes:performance};
+}
+
+self.onmessage=({data})=>{
+  try{
+    const result=transcribe(data.samples,data.rate,data.model,(label,value)=>self.postMessage({label,value}));
+    self.postMessage({result});
+  }catch(error){
+    self.postMessage({error:error.message});
+  }
+};
