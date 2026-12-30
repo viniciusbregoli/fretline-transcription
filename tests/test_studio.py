@@ -14,7 +14,8 @@ from fretline.audio import read_audio
 from fretline.calibrate import calibrate
 from fretline.double_stops import follow
 from fretline.electric_study import comparison
-from fretline.lead import transcribe as transcribe_lead
+from fretline.lead import LeadNote, transcribe as transcribe_lead
+from fretline.library import document as collection
 from fretline.network import KERNELS, LAYOUTS, PARTIALS, Network, predict
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote, transcribe
@@ -99,6 +100,113 @@ class StudioTests(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
+
+    def open_library(self, extra=()):
+        bends = np.minimum(2, np.arange(RATE) / (RATE / 8))
+        vibrato = .25 * np.sin(2 * np.pi * np.arange(RATE) * 5 / RATE)
+        samples = np.r_[moving_note(bends), moving_note(vibrato)]
+        notes = [LeadNote(.1, 69, 1, 1.1, tuple(69 + bends[::160]), 200, 0, 0),
+                 LeadNote(1.3, 69, 1, 2.3, tuple(69 + vibrato[::160]), 0, 5, 25)]
+        data = recording_data(samples, RATE, notes, "Bend on A")
+        pieces = [("vibrato", data), ("duet", fixture()), *extra]
+        acoustic = fundamental_model()
+        acoustic[0][1][0] = .125
+        path = self.path.with_name("library.html")
+        path.write_text(collection(pieces, self.model, acoustic, None))
+        self.page.goto(path.as_uri())
+        self.page.wait_for_function("audio.readyState>=2")
+
+    def test_library_previews_vibrato_and_preserves_edits_per_piece_and_part(self):
+        self.open_library()
+        p = self.page
+        press = p.keyboard.press
+        press("0")
+        p.wait_for_function("shaping?.take && !shaping.media.paused")
+        self.assertEqual(p.evaluate("[shaping.layer,shaping.draft.bend,shaping.draft.vibrato]"), [True, 200, 5])
+        press("Escape")
+        self.assertFalse(p.evaluate("hasEdits()"))
+        press("0")
+        press("Enter")
+        press("0")
+        p.wait_for_function('takeSound && mode==="curve" && !audio.paused')
+        press("Space")
+        press("s")
+        press("/")
+        self.assertTrue(p.evaluate('document.activeElement===$("libraryChoices").firstElementChild'))
+        press("k")
+        press("Enter")
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("[song.part,studioModel.layers[0].bias[0]]"), ["Solo", .125])
+        for key in ["e", "3", "Escape", "r", "/", "1"]:
+            press(key)
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("[takeSound,mode,looping,speed,notes[0].vibrato]"), [True, "curve", True, .75, 5])
+        press("Control+z")
+        self.assertFalse(p.evaluate("hasEdits()"))
+        press("/")
+        press("Control+k")
+        p.locator("#search").fill("Rhythm take")
+        press("Enter")
+        self.assertEqual(p.evaluate("[song.part,hasEdits(),song.partner.notes[0].string]"), ["Rhythm", True, 3])
+        press("r")
+        press("Control+z")
+        self.assertEqual(p.evaluate("notes[0].string"), 4)
+        self.assertFalse(p.evaluate("hasEdits()"))
+
+    def test_library_keeps_local_takes_in_memory_and_saves_one_recording(self):
+        self.open_library()
+        p = self.page
+        press = p.keyboard.press
+        with p.expect_download() as first:
+            press("Control+s")
+        self.assertNotIn("Rhythm take", first.value.path().read_text())
+        for key in ["x", "k", "c", "Escape", "o"]:
+            press(key)
+        self.assertFalse(p.locator("#leadMode").is_checked())
+        press("a")
+        self.assertIn("Acoustic", p.locator("#inputGuitar").inner_text())
+        data = wav_bytes(tone(440) * np.exp(-((np.arange(RATE) / RATE - .3) / .08) ** 2))
+        p.locator("#localFile").set_input_files({"name": "private.wav", "mimeType": "audio/wav", "buffer": data})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertEqual(p.evaluate("[song.title,copiedPitch.vibrato]"), ["private", 5])
+        for key in ["/", "2"]:
+            press(key)
+        previous = p.evaluate("document.activeElement.id")
+        press("/")
+        self.assertEqual(p.locator("#libraryChoices button").count(), 3)
+        press("Escape")
+        self.assertEqual(p.evaluate("document.activeElement.id"), previous)
+        with p.expect_download() as paired:
+            press("Control+s")
+        contents = paired.value.path().read_text()
+        self.assertIn("Rhythm take", contents)
+        self.assertNotIn("private", contents)
+        self.assertNotIn(base64.b64encode(data).decode()[3800:4900], contents)
+        press("/")
+        press("3")
+        with p.expect_download() as local:
+            press("Control+s")
+        copy = self.path.with_name("private.html")
+        local.value.save_as(copy)
+        self.assertNotIn("Bend on A", copy.read_text())
+        p.goto(copy.as_uri())
+        p.wait_for_function("audio.readyState>=2")
+        self.assertEqual(p.evaluate("[song.title,studioModel.layers[0].bias[0],library,copiedPitch]"),
+                         ["private", .125, None, None])
+        self.assertFalse(p.locator("#libraryOpen").is_visible())
+        press("o")
+        self.assertFalse(p.locator("#inputGuitar").is_visible())
+
+    def test_library_offers_the_detected_bend_on_first_visit(self):
+        samples, notes, _, _ = bent_pair(delay=18)
+        paired = recording_data(samples, RATE, follow(samples, notes), "Unison")
+        paired.update(pairs=True, versions=["Standard", "Double stops"])
+        self.open_library([("unison", paired)])
+        p = self.page
+        for key in ["/", "3", "0"]:
+            p.keyboard.press(key)
+        p.wait_for_function("!audio.paused")
+        self.assertEqual(p.evaluate("[looping,speed,song.cue.strings]"), [True, .5, [2, 1]])
 
     def test_temporal_worker_matches_numpy_with_and_without_simd(self):
         for architecture in ["temporal", "extended"]:
