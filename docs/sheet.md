@@ -18,10 +18,19 @@ The high E string runs across the top. The number on a string is a fret. A thick
 | Up, Down, M | Adjust by one BPM. Cycle through 2, 3, 4 or 5 quarter notes per bar. |
 | A, 0 | Place beat one at the playhead, reset to the initial estimate. |
 | T, Cmd+P | Save text tab or open the print dialog to print or save a PDF. |
+| X, Shift+X | Save the current part as MusicXML, or both guitars in a duet. |
 | Cmd+S | Save a player with the revised beat grid, including its paired part. |
 | ?, Cmd+K, Esc | Search sheet commands or return to the player. Ctrl works in place of Cmd. |
 
 A bar marked **P** is a pickup before the first complete bar. The count below each string group follows the displayed time signature. To include an early pick on beat one, playback can start a little before the grid line. The text export uses **b** followed by the bend target in frets, rounded to the nearest half fret. For instance, `3b5` means fret 3 bending toward the pitch of fret 5.
+
+## Open the tab in a notation editor
+
+In the sheet, press **X** for a MusicXML 4.0 file. **Shift+X** includes solo and rhythm as two parts on a common grid. Two estimates of the same recording count as alternate readings. In that case use **R**, then **X**, to export the other one.
+
+The file includes a six-line TAB staff in standard tuning with [string and fret numbers](https://www.w3.org/2021/06/musicxml40/tutorial/tablature/). When one note continues through another attack, its pitch stays tied across the chord change. The last measure includes rests to complete the bar. An opening pickup has the same duration in both parts even if one guitar begins with a rest.
+
+The first attack carries the estimated bend in semitones. A sustained return after the peak adds a [negative bend amount for the release](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/bend-alter/). The vibrato rate and available depth are [technical text](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/other-technical/). Notation software varies in how it displays or plays these markings. Use **M** in the main player for the original timing and pitch wheels, or **W** for rendered audio.
 
 ## How the grid is built
 

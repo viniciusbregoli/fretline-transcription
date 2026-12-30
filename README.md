@@ -6,7 +6,7 @@ Turn a guitar recording into timed tablature. The neural model follows overlappi
 
 For a first listen, try the [five-study library](docs/library.md). Press **0** to borrow a vibrato from the next note and hear it on an actual guitar bend. **/** opens the other recordings and keeps your place in each one.
 
-Press **,** to [read the whole tab](docs/sheet.md). **L** loops a bar, **Shift+]** extends it and **B** adds a metronome. **G** adjusts the beat grid. Press **Cmd+P** in the sheet to print it or save a PDF.
+Press **,** to [read the whole tab](docs/sheet.md). **L** loops a bar, **Shift+]** extends it and **B** adds a metronome. **G** adjusts the beat grid. In the sheet, **Cmd+P** prints the tab or saves a PDF. **X** exports MusicXML for the selected guitar and **Shift+X** includes both parts of a duet.
 
 Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
 
