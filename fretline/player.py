@@ -189,6 +189,8 @@ def main():
             source = f"GuitarSet v1.1.0 · {args.guitarset} · {label}"
             if args.profile:
                 source += " · Calibrated"
+            elif getattr(model, "string_profiles", None) is not None:
+                source += " · Estimated strings"
             data = recording_data(samples, rate, notes, title, reference, source)
             data["part"] = label
             return data

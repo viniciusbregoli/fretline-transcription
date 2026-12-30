@@ -102,3 +102,60 @@ function applyProfile(mono,events,profile){
     for(let i=0;i<6;i++)event.strings[i]=.5*event.strings[i]+3*scores[i]/sum;
   }
 }
+
+function automaticStrings(mono,events,templates,tuning){
+  if(!events.length)return;
+  const sample=partialPairs(mono);
+  // As in timbre.combine, compare one shared instrument to the best fit per pick.
+  const grids=[],evidence=[],families=[];
+  for(const template of templates){
+    for(let shift=-3;shift<=3;shift++){
+      grids.push(template.map(c=>c*2**(shift/6)));
+      evidence.push(-.25*shift*shift);
+    }
+    families.push(-Infinity);
+  }
+  let independent=0;
+  const measurements=events.map(event=>{
+    const pairs=sample(event.frame,event.midi);
+    const legal=tuning.map(open=>event.midi>=open&&event.midi<=open+22);
+    let best=0;
+    const votes=new Float64Array(6*grids.length);
+    for(let g=0;g<grids.length;g++){
+      let local=0;
+      for(let s=0;s<6;s++){
+        const value=agreement(pairs,grids[g][s]);
+        votes[g*6+s]=value;
+        if(legal[s]&&value>local)local=value;
+      }
+      evidence[g]+=local;
+      if(local>best)best=local;
+    }
+    independent+=best;
+    return votes;
+  });
+  for(let g=0;g<evidence.length;g++){
+    const i=Math.floor(g/7);
+    families[i]=Math.max(families[i],evidence[g]);
+  }
+  families.sort((a,b)=>b-a);
+  const confidence=Math.min(1,(families[0]-families[1])/Math.max(1,independent-families[0]));
+  const weight=evidence.map(v=>Math.exp(2*(v-families[0])));
+  const total=weight.reduce((a,b)=>a+b,0);
+  for(let i=0;i<events.length;i++){
+    const shared=new Float64Array(6),local=new Float64Array(6);
+    for(let g=0;g<grids.length;g++){
+      for(let s=0;s<6;s++){
+        const value=measurements[i][g*6+s];
+        shared[s]+=value*weight[g]/total;
+        local[s]=Math.max(local[s],value);
+      }
+    }
+    const a=shared.map(v=>Math.exp(12*v)),b=local.map(v=>Math.exp(12*v));
+    const sumA=a.reduce((a,b)=>a+b,0),sumB=b.reduce((a,b)=>a+b,0);
+    for(let s=0;s<6;s++){
+      const p=confidence*a[s]/sumA+(1-confidence)*b[s]/sumB;
+      events[i].strings[s]=.5*events[i].strings[s]+3*p;
+    }
+  }
+}

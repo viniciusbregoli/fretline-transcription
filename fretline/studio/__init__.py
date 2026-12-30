@@ -25,6 +25,9 @@ def package(network):
                  layers=[dict(size=w.shape[0], dilation=d, channels=w.shape[2], width=w.shape[3],
                               bias=b.tolist(), weights=encode(w.astype("<f4").tobytes()))
                          for (w, b), d in zip(layers, layout.dilation, strict=True)])
+    profiles = getattr(network, "string_profiles", None)
+    if profiles is not None:
+        model["stringProfiles"] = profiles.tolist()
     try:
         from wasmtime import wat2wasm
     except ImportError:

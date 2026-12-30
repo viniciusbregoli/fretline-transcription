@@ -159,7 +159,9 @@ async function startImport(){
           return;
         }
         result.title=file.name.replace(/\.[^.]+$/,"")||"Guitar take";
-        result.source=studioModel.profile?"Local recording · Calibrated":"Local recording";
+        result.source="Local recording";
+        if(studioModel.profile)result.source+=" · Calibrated";
+        else if(studioModel.stringProfiles)result.source+=" · Estimated strings";
         result.midi=expressiveMidi(result);
         result.audio=await audioData(file);
         if(id!==importId)return;

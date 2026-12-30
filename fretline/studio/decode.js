@@ -91,7 +91,8 @@ function assign(events,tuning,weight=1.25){
 function decode(logits,model,duration,mono){
   const events=attacks(logits,model,duration);
   if(model.profile)applyProfile(mono,events,model.profile);
-  assign(events,model.openStrings,model.profile?1:1.25);
+  else if(model.stringProfiles)automaticStrings(mono,events,model.stringProfiles,model.openStrings);
+  assign(events,model.openStrings,model.profile||model.stringProfiles?1:1.25);
   const free=Array(6).fill(duration),notes=[],row=model.position.length*8;
   for(let i=events.length-1;i>=0;i--){
     const {string,midi,frame,bin}=events[i];
