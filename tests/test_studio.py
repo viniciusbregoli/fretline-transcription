@@ -158,6 +158,33 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(p.evaluate("notes[0].string"), 4)
         self.assertFalse(p.evaluate("hasEdits()"))
 
+    def test_inserting_a_pick_preserves_the_study_targets_and_history(self):
+        self.open_library()
+        p = self.page
+        for key in ["+", "g", "Enter", "0"]:
+            p.keyboard.press(key)
+        p.wait_for_function("shaping?.take && !shaping.media.paused")
+        self.assertEqual(p.evaluate("[shaping.index,shaping.draft.bend,shaping.draft.vibrato]"), [1, 200, 5])
+        for key in ["Escape", "f"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("practiceState.indices"), [1, 2])
+        for key in ["Escape", "/", "2", "r", "+", "Enter", "r"]:
+            p.keyboard.press(key)
+        self.assertTrue(p.evaluate("hasEdits() && song.partner.notes.length===3"))
+        for key in ["/", "1", "Control+z"]:
+            p.keyboard.press(key)
+        self.assertFalse(p.evaluate("hasEdits()"))
+        self.assertEqual(p.evaluate("notes.length"), 2)
+        for key in [".", "Delete", "Enter"]:
+            p.keyboard.press(key)
+        self.assertTrue(p.locator("#lesson").is_hidden())
+        p.keyboard.press("Control+z")
+        self.assertTrue(p.locator("#lesson").is_visible())
+        for key in ["/", "2", "r", "Control+z"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("notes.length"), 2)
+        self.assertFalse(p.evaluate("hasEdits()"))
+
     def test_library_keeps_local_takes_in_memory_and_saves_one_recording(self):
         self.open_library()
         p = self.page
