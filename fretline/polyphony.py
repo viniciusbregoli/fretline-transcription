@@ -5,9 +5,10 @@ from itertools import permutations
 
 import numpy as np
 
+from .curves import follow_bends, melody
 from .fingering import HANDS, MOVE, OPEN, Note, position_costs
 from .network import predict
-from .spectrum import HOP, PITCHES, RATE, spectrum
+from .spectrum import HOP, PITCHES, RATE, resample, spectrum
 
 STEP = HOP / RATE
 THRESHOLD = 0.875
@@ -110,5 +111,12 @@ def decode(logits, duration, threshold=THRESHOLD):
     return notes[::-1]
 
 
+def analyze(samples, rate, model):
+    x = resample(samples, rate)
+    notes = decode(predict(spectrum(x, RATE), model), len(samples) / rate)
+    pitch = melody(x, notes)
+    return follow_bends(x, notes, pitch), x, pitch
+
+
 def transcribe(samples, rate, model):
-    return decode(predict(spectrum(samples, rate), model), len(samples) / rate)
+    return analyze(samples, rate, model)[0]

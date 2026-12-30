@@ -29,6 +29,27 @@ def write_pitch(writer, samples, rate, notes):
         writer.writerow(row + [f"{note.time:.3f}", note.midi, note.string, note.fret, cents])
 
 
+def write_string_pitch(writer, notes, curves):
+    writer.writerow(["time_s", "hz", "onset_s", "end_s", "midi", "string", "fret", "cents_from_midi"])
+    active = {}
+    i = 0
+    for frame, pitches in enumerate(curves):
+        while i < len(notes) and round(notes[i].time * 100) <= frame:
+            active[notes[i].string] = notes[i]
+            i += 1
+        for string, note in sorted(active.items()):
+            if round(note.end * 100) <= frame:
+                del active[string]
+                continue
+            pitch = pitches[string - 1]
+            hz = cents = ""
+            if np.isfinite(pitch):
+                hz = f"{440 * 2 ** ((pitch - 69) / 12):.3f}"
+                cents = f"{100 * (pitch - note.midi):.2f}"
+            writer.writerow([f"{frame / 100:.3f}", hz, f"{note.time:.3f}", f"{note.end:.3f}",
+                             note.midi, string, note.fret, cents])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wav", type=Path)
@@ -44,17 +65,20 @@ def main():
         parser.error("The phrase model needs unfiltered attacks")
     if args.neural_model and args.suppress_retriggers:
         parser.error("The neural model detects its own attacks")
+    writer = csv.writer(sys.stdout)
     samples, rate = read_audio(str(args.wav))
     if args.neural_model:
-        from . import network, polyphony
+        from . import curves, network, polyphony
 
-        notes = polyphony.transcribe(samples, rate, network.load_model(args.neural_model))
+        notes, mono, pitch = polyphony.analyze(samples, rate, network.load_model(args.neural_model))
+        if args.pitch:
+            write_string_pitch(writer, notes, curves.string_pitch(mono, notes, pitch))
+            return
     elif args.phrase_model:
         notes = decode(samples, rate, load_model(args.phrase_model))
     else:
         notes = transcribe(samples, rate, np.load(args.model, allow_pickle=False),
                            suppress_retriggers=args.suppress_retriggers)
-    writer = csv.writer(sys.stdout)
     if args.pitch:
         write_pitch(writer, samples, rate, notes)
         return
