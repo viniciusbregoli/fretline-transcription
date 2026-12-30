@@ -1,0 +1,56 @@
+<dialog id="sheet" aria-labelledby="sheetTitle">
+<div class="row" id="sheetHeader">
+<div><span class="small" id="sheetLabel"></span><h2 id="sheetTitle"></h2></div>
+<div class="group">
+<button id="sheetText">Text tab <kbd>T</kbd></button>
+<button id="sheetPrint">Print <kbd>⌘ P</kbd></button>
+<button id="sheetKeys" aria-label="Sheet commands">?</button>
+<button id="sheetClose">Close <kbd>Esc</kbd></button>
+</div>
+</div>
+<div class="row" id="sheetTransport">
+<div class="group">
+<button id="sheetPlay"><span>Play</span><kbd>Space</kbd></button>
+<button id="sheetAudio" title="Recording, tab or tab with pitch (1, 2, 3)"></button>
+<button id="sheetSpeed" title="Playback speed (S)"></button>
+<button id="sheetPart" hidden><span></span><kbd>R</kbd></button>
+<button id="sheetClick" aria-pressed="false">Click <kbd>B</kbd></button>
+</div>
+<div class="group">
+<button id="sheetGrid" aria-controls="gridControls" aria-expanded="false"><span></span> <kbd>G</kbd></button>
+<button id="sheetPrev" aria-label="Previous bar" title="Previous bar ([)">←</button>
+<span id="barCount" class="readout"></span>
+<button id="sheetNext" aria-label="Next bar" title="Next bar (])">→</button>
+<button id="sheetLoop" aria-pressed="false">Loop bar <kbd>L</kbd></button>
+</div>
+</div>
+<div class="row" id="gridControls" hidden>
+<div class="group">
+<label for="sheetBpm">BPM</label>
+<input id="sheetBpm" type="number" min="30" max="300" step="0.1">
+<button id="sheetTap">Tap <kbd>Y</kbd></button>
+<button id="sheetHalf" title="Half tempo (H)">÷2</button>
+<button id="sheetDouble" title="Double tempo (D)">×2</button>
+<button id="sheetMeter" title="Change meter (M)"></button>
+</div>
+<div class="group">
+<button id="sheetBeat">Beat one here <kbd>A</kbd></button>
+<button id="sheetReset">Reset <kbd>0</kbd></button>
+</div>
+<p id="sheetTiming" role="status"></p>
+</div>
+<div id="sheetPaper" tabindex="0" aria-label="Tablature by measure">
+<div id="sheetBars"></div>
+<div class="row" id="sheetLegend">
+<span>Standard tuning · High E on top</span>
+<span><b>b</b> Possible bend &nbsp; <b>~</b> Vibrato &nbsp; <i></i> Sustain</span>
+</div>
+</div>
+<div class="row" id="sheetBottom">
+<div class="group">
+<span id="sheetPosition" class="readout"></span>
+<button id="sheetEdit">Edit note <kbd>.</kbd></button>
+</div>
+<span><kbd>J</kbd> <kbd>K</kbd> Notes &nbsp; <kbd>[</kbd> <kbd>]</kbd> Bars &nbsp; <kbd>Shift</kbd> + <kbd>]</kbd> Extend loop</span>
+</div>
+</dialog>

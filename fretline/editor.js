@@ -58,7 +58,8 @@ function updateEdits(){
 
 function hasEdits(){
   const companion=song.partner?.notes,other=takeHistory.get(companion);
-  return Boolean(editCount(notes,initialNotes)||other&&editCount(companion,other.initialNotes));
+  return Boolean(gridEdited(notes)||gridEdited(companion)||editCount(notes,initialNotes)||
+    other&&editCount(companion,other.initialNotes));
 }
 
 function setEditing(open){
@@ -170,7 +171,7 @@ function applyEdit(changes,undo=false){
     const index=song.cue?.strings.indexOf(soloString);
     configureRecording();
     if(index>=0)soloString=song.cue?.strings[index]??null;
-  }
+  }else if(sheet.open)loadSheet();
   if(pitchChange||useSamples||soloString||song.cue)clearRenderedTab();
   updateEdits();
   if(focusIndex!=null)selectNote(focusIndex);
