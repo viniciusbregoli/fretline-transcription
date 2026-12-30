@@ -22,6 +22,7 @@ from fretline.polyphony import TimedNote, decode, transcribe
 from fretline.quick_benchmark import pluck as quick_pluck
 from fretline.quick_benchmark import pulse_train, render
 from fretline.studio import package
+from test_bend_strings import STRETCH as BEND_STRETCH, moving_string
 from test_calibration import STRETCH, pluck, six_strings
 from test_curves import octave_vibrato
 from test_double_stops import bent_pair
@@ -800,6 +801,28 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(p.locator("#fileError").text_content())
         self.assertEqual(p.evaluate("notes.map(n=>[n.t,n.midi,n.string,n.fret])"), [[.1, 62, 3, 7]])
         self.assertAlmostEqual(p.evaluate("notes[0].bend"), 300, delta=8)
+
+    def test_bend_uses_the_corrected_string_in_the_tab_and_pitch_exports(self):
+        p = self.page
+        p.evaluate("""profile=>{
+          setProfile(profile);
+          $("transcriber").textContent+=`
+            decode=()=>[{t:.1,midi:62,string:2,fret:3,end:.38}];
+          `;
+        }""", list(BEND_STRETCH))
+        samples, _ = moving_string(62, BEND_STRETCH[2])
+        p.keyboard.press("g")
+        p.locator("#localFile").set_input_files({"name": "bend.wav", "mimeType": "audio/wav",
+                                                 "buffer": wav_bytes(samples)})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("notes.map(n=>[n.midi,n.string,n.fret])"), [[62, 3, 7]])
+        for key in ("t", "c"):
+            with p.expect_download() as tab:
+                p.keyboard.press(key)
+            with tab.value.path().open() as output:
+                rows = list(csv.DictReader(output))
+            self.assertEqual({(r["string"], r["fret"]) for r in rows}, {("3", "7")})
 
     def test_lead_worker_follows_the_top_of_a_short_release(self):
         p = self.page
