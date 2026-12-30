@@ -9,7 +9,8 @@ function ink(parent,tag,attrs={},text){
 function barSpacing(score,bar,left,right){
   const offset=bar.i*score.ticks;
   const ticks=[...new Set([0,...bar.attacks.map(e=>e.tick-offset),score.ticks])].sort((a,b)=>a-b);
-  const stride=Math.min(26,(right-left)/(ticks.length-1));
+  const wide=bar.attacks.some(e=>e.n.slide);
+  const stride=Math.min(wide?43:26,(right-left)/(ticks.length-1));
   // Keep two-digit frets distinct. Interpolate between attacks so the play
   // cursor and beat marks follow the same spacing as the printed notes.
   let last=left-stride;
@@ -29,14 +30,14 @@ function barSpacing(score,bar,left,right){
 }
 
 function drawPitches(svg,events,x,start,ticks,width){
-  const moving=events.filter(e=>e.n.bend||e.n.vibrato);
+  const moving=events.filter(e=>e.n.bend||e.n.vibrato||e.n.slide);
   if(!moving.length)return;
-  const featured=moving.reduce((a,b)=>b.n.bend>a.n.bend?b:a).n;
-  const label=featured.bend?"+"+featured.bend+"¢":featured.vibrato+" Hz";
+  const featured=moving.find(e=>e.n.slide)?.n??moving.reduce((a,b)=>b.n.bend>a.n.bend?b:a).n;
+  const label=featured.slide?"Slide "+fretSymbol(featured):featured.bend?"+"+featured.bend+"¢":featured.vibrato+" Hz";
   ink(svg,"text",{x:width/2,y:11,class:"motionLabel"},label);
   for(const {n,tick,stop} of moving){
     const peak=n.curve.reduce((value,m)=>m==null?value:Math.max(value,Math.abs(m-n.midi)),.2);
-    const base=n.bend?35:29,gain=(n.bend?16:9)/peak;
+    const base=n.slide<0?20:n.bend||n.slide?35:29,gain=(n.bend||n.slide?16:9)/peak;
     let path="",move=true;
     for(let j=0;j<n.curve.length;j++){
       const m=n.curve[j],at=tick-start+(stop-tick)*j/Math.max(1,n.curve.length-1);
@@ -53,7 +54,7 @@ function staffBar(score,bar,width,first,printing){
   const button=document.createElement(printing?"div":"button");
   button.className="staffBar";
   const start=bar.i*score.ticks;
-  const left=first?40:16,right=width-7;
+  const left=first?40:bar.attacks.some(e=>e.n.slide)?22:16,right=width-7;
   const {x,stride}=barSpacing(score,bar,left,right);
   const y=string=>53+18*(string-1);
   const svg=ink(button,"svg",{viewBox:"0 0 "+width+" 175","aria-hidden":"true"});
@@ -63,7 +64,8 @@ function staffBar(score,bar,width,first,printing){
     button.dataset.bar=bar.i;
     button.title="Go to "+(bar.number?"bar "+bar.number:"pickup")+". Shift-click to extend the loop.";
     button.setAttribute("aria-label",(bar.number?"Bar "+bar.number:"Pickup")+" at "+clock(bar.time)+", "+
-      (bar.attacks.map(({n})=>nameOf(n.midi)+" on string "+n.string+", fret "+n.fret).join(", ")||"no attacks"));
+      (bar.attacks.map(({n})=>nameOf(n.midi)+" on string "+n.string+", fret "+n.fret+
+        (n.slide?", slide to "+(n.fret+n.slide):"")).join(", ")||"no attacks"));
   }
   const margin=first?22:0;
   text(margin+7,11,bar.number?String(bar.number).padStart(2,"0"):"P","barNumber");
@@ -89,10 +91,10 @@ function staffBar(score,bar,width,first,printing){
   }
   const mark=printing?null:line(0,19,0,152,"scoreCursor");
   for(const e of bar.attacks){
-    const n=e.n,pos=x(e.tick-start),v=y(n.string),fret=String(n.fret);
+    const n=e.n,pos=x(e.tick-start),v=y(n.string),fret=fretSymbol(n);
     const g=ink(svg,"g",{class:"fret","data-pick":e.index,transform:"translate("+pos+" "+v+")"});
-    const size=Math.min(15,stride/(fret.length>1?1.45:1));
-    const pad=Math.min(stride-1,fret.length>1?22:16);
+    const size=Math.min(n.slide?13:15,stride/Math.max(1,.73*fret.length));
+    const pad=Math.min(stride-1,n.slide?9*fret.length:fret.length>1?22:16);
     ink(g,"rect",{x:-pad/2,y:-8.5,width:pad,height:17,rx:3});
     ink(g,"text",{"font-size":size},fret);
     if(n.bend||n.vibrato){

@@ -63,14 +63,18 @@ function scoreBars(list,duration,grid,firstPick=list[0].t){
   return {bpm,beats,beat,start,span,steps,ticks,events,bars,free:grid.free};
 }
 
+function fretSymbol(n){
+  return String(n.fret)+(n.slide?(n.slide>0?"/":"\\")+(n.fret+n.slide):"");
+}
+
 function tabSymbol(n){
   const target=n.fret+Math.round(n.bend/50)/2;
-  return String(n.fret)+(n.bend?"b"+target:"")+(n.vibrato?"~":"");
+  return fretSymbol(n)+(n.bend?"b"+target:"")+(n.vibrato?"~":"");
 }
 
 function textScore(score,title,part){
   const lines=[title+(part?" / "+part:""),(score.free?"Free, guide at ":"")+score.bpm+" BPM   "+score.beats+"/4   Standard tuning",
-    "b = bend toward fret   ~ = vibrato   = = held note",""];
+    "b = bend toward fret   ~ = vibrato   / = slide up   \\ = slide down   = = held note",""];
   const {ticks,steps}=score;
   for(const bar of score.bars){
     const rows=Array.from({length:7},()=>Array(ticks).fill(""));

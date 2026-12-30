@@ -282,7 +282,7 @@ __SHEET_DIALOG__
 <button id="inputGuitar" title="Switch between electric and acoustic transcription (A)" hidden><span></span> <kbd>A</kbd></button>
 <label>
 <input type="checkbox" id="leadMode">
-<span>Lead guitar<small>Follow bends and vibrato on one note at a time.</small></span>
+<span>Lead guitar<small>Follow bends, slides and vibrato on one note at a time.</small></span>
 <kbd>G</kbd>
 </label>
 <label>
@@ -393,7 +393,7 @@ function canvas(id){
   function dot(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill()}
   return {ctx,w,h,line,label,dot};
 }
-let loudest,bottom,topPitch;
+let loudest,bottom,topPitch,lowCents,highCents;
 function waveform(t){
   const {ctx,w,h,line,label}=canvas("wave"), x=t*w/duration;
   if(looping){ctx.fillStyle="#9ef3c413";ctx.fillRect(a*w/duration,0,(b-a)*w/duration,h)}
@@ -426,8 +426,8 @@ function roll(t,active){
   const span=close?Math.max(1,(b-a)*1.2):(w-left)/scale;
   scale=(w-left)/span;
   origin=clamp(close?(a+b-span)/2:t-0.32*span,0,Math.max(0,duration-span));
-  const low=centsView?-120:close?Math.min(...song.cue.pitches)-.65:bottom;
-  const high=centsView?350:close?Math.max(...song.cue.pitches,song.cue.peak)+.65:topPitch;
+  const low=centsView?lowCents:close?Math.min(...song.cue.pitches)-.65:bottom;
+  const high=centsView?highCents:close?Math.max(...song.cue.pitches,song.cue.peak)+.65:topPitch;
   const x=s=>left+(s-origin)*scale, y=m=>18+(high-m)/(high-low)*(h*.36-18);
   const sy=s=>h*.51+(s-1)*(h*.085);
   const first=firstRinging(origin), stop=Math.min(last,latest(origin+span)+1);
@@ -435,7 +435,7 @@ function roll(t,active){
     line(left,sy(i),w,sy(i),"#424c46",0.7+i*.13);
     label(tuning[i-1],16,sy(i),dim,12);
   }
-  const stride=centsView?100:close?Math.ceil((high-low)/4):high-low>22?12:6;
+  const stride=centsView?100*Math.ceil((high-low)/500):close?Math.ceil((high-low)/4):high-low>22?12:6;
   for(let m=Math.ceil(low/stride)*stride;m<=high;m+=stride){
     label(centsView?m:nameOf(m),16,y(m),dim,10);
     line(left,y(m),w,y(m),"#28302b");
@@ -459,7 +459,7 @@ function roll(t,active){
     for(let k=firstFrame;k<lastFrame;k++){
       const raw=displayedPitch(i,k),m=centsView?(raw-n.midi)*100:raw;
       if(raw==null||m<low||m>high){prev=null;continue}
-      if(prev!=null&&Math.abs(m-prev)<(centsView?80:2.5)){
+      if(prev!=null&&Math.abs(m-prev)<(centsView?(n.slide||n.measured?.slide?200:80):2.5)){
         const color=close&&n.string===song.cue.strings[1]?mint:i===active?gold:"#cc9e65";
         line(x((k-1)*hop),y(prev),x(k*hop),y(m),color,i===active?2.2:1.45);
       }
@@ -475,26 +475,38 @@ function roll(t,active){
   for(let i=first;i<=stop;i++){
     const n=notes[i],v=sy(n.string),on=n.t<=t&&t<end(i);
     if(end(i)<origin)continue;
-    const width=n.fret>=10?21:16;
+    const symbol=fretSymbol(n),width=Math.max(16,5+8*symbol.length);
     const p=Math.max(x(n.t),occupied[n.string]+width/2);
     occupied[n.string]=p+width/2;
     if(independent&&x(end(i))>p+width/2)line(p,v,x(end(i))-2,v,on?"#79b995":"#4f695a",3);
-    tabHits.push({x:p,y:v,index:i});
+    tabHits.push({x:p,y:v,index:i,width});
     if(n.bend||n.vibrato)label(n.bend?"↗":"~",p,v-15,gold,14,600);
 
     ctx.fillStyle=on?mint:"#151917";ctx.beginPath();ctx.roundRect(p-width/2,v-8.5,width,17,4);ctx.fill();
     if(i===active&&independent){ctx.strokeStyle=gold;ctx.lineWidth=1.5;ctx.stroke()}
-    label(n.fret,p,v+0.5,on?"#101712":i<active?"#98aca1":"#f5f4e9",13,650);
+    label(symbol,p,v+0.5,on?"#101712":i<active?"#98aca1":"#f5f4e9",13,650);
   }
   ctx.restore();
+}
+function soundingFret(k,t){
+  const n=notes[k];
+  const slide=takeSound&&mode==="original"&&n.measured?n.measured.slide:n.slide;
+  if(editing||!slide)return n.fret;
+  const m=displayedPitch(k,Math.round(t/hop));
+  if(m==null)return t>=(n.t+n.end)/2?n.fret+slide:n.fret;
+  const progress=clamp((m-n.midi)/slide,0,1);
+  const offset=slide*progress;
+  return n.fret+(Math.abs(offset-Math.round(offset))<.13?Math.round(offset):offset);
 }
 function neck(i,t){
   positionsOnNeck.length=0;
   const {ctx,w,h,line,label,dot}=canvas("neck"),n=notes[i];
   const ringing=sounding(t);
   const gap=(h-58)/5,top=24, start=38;
-  const count=w<540?11:22;
-  const base=clamp((n?.fret??1)-6,0,22-count);
+  const slide=takeSound&&mode==="original"&&n?.measured?n.measured.slide:n?.slide;
+  const count=w<540?Math.max(11,Math.abs(slide||0)+3):22;
+  const center=(n?.fret??1)+(slide||0)/2;
+  const base=clamp(Math.floor(center-(count+1)/2),0,22-count);
   const edge=f=>start+(w-start-12)*(1-2**(-(f-base)/16))/(1-2**(-count/16));
   const pos=f=>f===0?28:(edge(f)+edge(f-1))/2;
   ctx.fillStyle="#1b211f";ctx.fillRect(start,top-9,w-start-12,5*gap+18);
@@ -509,7 +521,7 @@ function neck(i,t){
   }
   function movement(k){
     const note=notes[k],pitch=displayedPitch(k,Math.round(t/hop));
-    if(!note.fret||pitch==null||editing)return 0;
+    if(!note.fret||pitch==null||editing||(k===i?slide:note.slide))return 0;
     return clamp((pitch-note.midi)/2,-0.35,1)*gap*0.5*(note.string>3?1:-1);
   }
   tuning.forEach((s,j)=>{
@@ -540,14 +552,20 @@ function neck(i,t){
     dot(q,v,11,gold);dot(q,v,9,"#1b211f");label(actual.fret,q,v,gold,11,600);
   }
   for(const k of ringing){
-    const p=notes[k],u=pos(p.fret),v=top+(p.string-1)*gap+movement(k);
-    if((p.fret<=base||p.fret>base+count)&&p.fret!==0)continue;
+    const p=notes[k],fret=soundingFret(k,t),u=pos(fret),v=top+(p.string-1)*gap+movement(k);
+    if((fret<=base||fret>base+count)&&fret!==0)continue;
+    if(k===i&&slide&&!editing){
+      const target=pos(p.fret+slide);
+      line(pos(p.fret),v,target,v,"#bce5cc77",3);
+      dot(target,v,5,gold);
+    }
     if(k===i)dot(u,v,15,"#9ef3c42a");
-    dot(u,v,Math.min(gap/2-0.7,k===i?11:9),k===i?mint:"#82b398");label(p.fret,u,v,"#0b2217",12,700);
+    dot(u,v,Math.min(gap/2-0.7,k===i?11:9),k===i?mint:"#82b398");label(Math.round(fret),u,v,"#0b2217",12,700);
   }
 }
 function tag(n){
   if(n.measured)return "Edited · "+(pitchLabel(n)||"Pitch curve");
+  if(n.slide)return pitchLabel(n).replace("Slide","Slide?");
   const motion=n.vibrato<3?"Slow motion? ":"Vibrato? ";
   const depth=n.depth?" ±"+n.depth+"¢":"";
   return [n.bend?"Bend? +"+n.bend+"¢":"",n.vibrato?motion+n.vibrato+" Hz"+depth:""].filter(Boolean).join(" · ");
@@ -561,8 +579,8 @@ function draw(){
   $("frequency").textContent=m==null?"":hz(m).toFixed(1)+" Hz";
   const delta=n&&m!=null?Math.round((m-n.midi)*100):null;
   $("delta").textContent=delta==null?"":(delta>=0?"+":"")+delta+"¢";
-  $("position").textContent=n?" / String "+n.string+" · Fret "+n.fret:"";
-  if(upcoming)$("position").textContent=" / First note · String "+notes[0].string+" · Fret "+notes[0].fret;
+  $("position").textContent=n?" / String "+n.string+" · Fret "+fretSymbol(n):"";
+  if(upcoming)$("position").textContent=" / First note · String "+notes[0].string+" · Fret "+fretSymbol(notes[0]);
   $("technique").textContent=!n?"":takeSound&&mode==="tab"?"Straightened":
     takeSound&&mode==="original"&&n.measured?tag(n.measured):tag(n);
   if(editing)showPositions(i);
@@ -668,10 +686,11 @@ function download(file,url){
 }
 function tabCSV(){
   const depth=song.lead||song.pairs||notes.some(n=>n.measured&&n.depth);
+  const slides=notes.some(n=>n.slide);
   const rows=notes.map(n=>[n.t,n.midi,n.string,n.fret,n.bend||"",n.vibrato||"",
-    ...(independent?[n.end]:[]),...(depth?[n.depth||""]:[])].join(","));
+    ...(independent?[n.end]:[]),...(depth?[n.depth||""]:[]),...(slides?[n.slide?n.fret+n.slide:""]:[])].join(","));
   const header="onset_s,midi,string,fret,possible_bend_cents,possible_vibrato_hz"+(independent?",end_s":"")+
-    (depth?",possible_vibrato_depth_cents":"");
+    (depth?",possible_vibrato_depth_cents":"")+(slides?",possible_slide_to_fret":"");
   saveRows("csv",[header,...rows]);
 }
 function saveRows(name,rows){
@@ -730,8 +749,14 @@ function configureRecording(){
   $("credit").textContent=[song.credit,bank?.credit].filter(Boolean).join(" · ");
   $("status").textContent="";
   loudest=Math.max(...song.peaks)||1;
-  bottom=notes.reduce((min,n)=>Math.min(min,n.midi),86)-2;
-  topPitch=notes.reduce((max,n)=>Math.max(max,n.midi),40)+4;
+  bottom=86;topPitch=40;lowCents=-120;highCents=350;
+  for(const n of notes){
+    const low=Math.min(0,n.slide||0,n.measured?.slide||0),high=Math.max(0,n.slide||0,n.measured?.slide||0);
+    bottom=Math.min(bottom,n.midi-2+low);
+    topPitch=Math.max(topPitch,n.midi+Math.max(4,high+1));
+    lowCents=Math.min(lowCents,low*100-50);
+    highCents=Math.max(highCents,high*100+50);
+  }
   ringingUntil.length=0;
   for(let i=0;i<notes.length;i++)ringingUntil[i]=Math.max(ringingUntil[i-1]??0,end(i));
 
@@ -940,7 +965,7 @@ for(const id of ["wave","roll"]){
   el.onpointerdown=e=>{
     if(id==="roll"){
       const box=el.getBoundingClientRect();
-      const hit=tabHits.find(p=>Math.abs(e.clientX-box.left-p.x)<11&&Math.abs(e.clientY-box.top-p.y)<10);
+      const hit=tabHits.find(p=>Math.abs(e.clientX-box.left-p.x)<Math.max(11,p.width/2)&&Math.abs(e.clientY-box.top-p.y)<10);
       if(hit){selectNote(hit.index);return}
     }
     el.setPointerCapture(e.pointerId);
