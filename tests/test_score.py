@@ -2,6 +2,7 @@
 
 from importlib.util import find_spec
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -9,6 +10,7 @@ import numpy as np
 
 from fretline.player import document, recording_data
 from fretline.polyphony import TimedNote
+from fretline.tempo_benchmark import estimates
 from test_fretline import RATE
 
 
@@ -20,6 +22,13 @@ def example():
     data["notes"][0].update(curve=[57] * 10 + [58] * 15 + [59] * 20, bend=200)
     data["notes"][1].update(curve=[64] * 68, vibrato=5)
     return data
+
+
+@unittest.skipUnless(shutil.which("node"), "The tempo benchmark uses Node.js")
+class TempoTests(unittest.TestCase):
+    def test_pulse_with_a_count_in_and_an_unmeasured_phrase(self):
+        notes = [dict(t=.15 + k * .6, midi=55, end=.6 + k * .6) for k in range(20)]
+        self.assertEqual(estimates([notes, notes[:5], []]), [100, None, None])
 
 
 @unittest.skipUnless(find_spec("playwright"), "Requires Playwright")
