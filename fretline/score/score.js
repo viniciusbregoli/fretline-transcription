@@ -111,7 +111,7 @@ function showMeasure(){
     $("sheetBars").querySelectorAll(".is-active").forEach(g=>g.classList.remove("is-active"));
     const n=notes[active];
     if(n)$("sheetBars").querySelector('[data-pick="'+active+'"]')?.classList.add("is-active");
-    $("sheetPosition").textContent=n?nameOf(n.midi)+" · String "+n.string+" · Fret "+n.fret:
+    $("sheetPosition").textContent=n?nameOf(n.midi)+" · String "+n.string+" · Fret "+fretSymbol(n):
       "Bar "+(bar.number||"pickup")+" · "+clock(bar.time);
   }
   const loopKey=looping?a+"/"+b:"";

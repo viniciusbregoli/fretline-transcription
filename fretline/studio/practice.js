@@ -161,6 +161,17 @@ function bendTiming(note){
   return [rise,rise<0?-1:crossing(rise+4,false)];
 }
 
+function slideLanding(note){
+  const target=note.midi+note.slide;
+  let frames=0;
+  for(let i=0;i<note.curve.length;i++){
+    const m=note.curve[i];
+    frames=m!=null&&Math.abs(m-target)<.45?frames+1:0;
+    if(frames===4)return i-3;
+  }
+  return -1;
+}
+
 function practiceHint(target,other,metrics){
   const state=practiceState;
   if(state.comparison===state.tab)
@@ -175,6 +186,16 @@ function practiceHint(target,other,metrics){
   if(attack.length>=5&&Math.abs(offset)>20)
     return intro+"You started about "+Math.round(Math.abs(offset))+"¢ "+(offset>0?"sharp":"flat")+
       " compared with the recording. Check the starting pitch before matching the movement.";
+  if(target.slide){
+    const goal=nameOf(target.midi+target.slide);
+    const move="Slide from fret "+target.fret+" to "+(target.fret+target.slide)+" on string "+target.string+".";
+    if(!other.slide)return intro+"No clear slide detected. "+move;
+    if(other.slide!==target.slide)return intro+"Aim for "+goal+" at the end. "+move;
+    const a=slideLanding(target),b=slideLanding(other),delay=10*(b-a);
+    if(a<0||b<0)return intro+"Hold "+goal+" at the end of the slide.";
+    if(Math.abs(delay)>=60)return intro+"You reached "+goal+" about "+Math.abs(delay)+" ms "+(delay>0?"late.":"early.");
+    return intro+"You reached "+goal+" within 50 ms of the recorded slide.";
+  }
   if(target.bend){
     const difference=other.bend-target.bend;
     if(!other.bend)return intro+"No clear rise detected. Start on "+nameOf(target.midi)+" and raise it about "+target.bend+"¢.";
