@@ -10,6 +10,7 @@ import numpy as np
 
 from fretline.audio import read_audio
 from fretline.fingering import Note
+from fretline.midi import performance
 from fretline.player import document, recording_data, render
 from fretline.polyphony import TimedNote
 from fretline.samples import ATTACK, NOTES, PERIOD, load_bank
@@ -55,6 +56,131 @@ class PlayerBrowserTests(unittest.TestCase):
         path = self.root / name
         saving.value.save_as(path)
         return path
+
+    def open_motion(self):
+        audio = tone()
+        notes = [TimedNote(.1, 57, 4, .51), TimedNote(.6, 64, 2, .81)]
+        data = recording_data(audio, RATE, notes, "Motion")
+        data["notes"][0].update(curve=[57] * 11 + [58] * 10 + [59] * 20, bend=200, vibrato=0)
+        data["notes"][1].update(curve=[64] * 21, bend=0, vibrato=0)
+        path = self.root / "shape.html"
+        path.write_text(document(data))
+        self.page.goto(path.as_uri())
+        self.page.wait_for_function("audio.readyState>=2")
+
+    def test_preview_and_transfer_keep_the_destination_note_and_export_its_new_pitch(self):
+        self.open_motion()
+        p = self.page
+        before = p.evaluate("notes")
+        p.keyboard.press("x")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "shapeBefore")
+        for key in ["h", "c", "k", "v", "l", "2"]:
+            p.keyboard.press(key)
+        p.wait_for_function("!shaping.media.paused && shaping.media.loop")
+        self.assertEqual(p.evaluate("notes"), before)
+        self.assertEqual(p.evaluate("shaping.draft.curve"), [64] * 6 + [64.5] * 5 + [65] * 10)
+        p.keyboard.press("Control+k")
+        p.locator("#search").fill("apply pitch")
+        p.keyboard.press("Enter")
+        p.wait_for_function("!shape.open")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "shapeOpen")
+        after = p.evaluate("notes")
+        self.assertEqual(after[0], before[0])
+        self.assertEqual(after[1]["bend"], 100)
+        for key in ["t", "end", "midi", "string", "fret"]:
+            self.assertEqual(after[1][key], before[1][key])
+        self.assertEqual(after[1]["measured"]["curve"], before[1]["curve"])
+        self.assertEqual(self.download("m", "edit.mid").read_bytes(), performance(dict(notes=after, hop=.01)))
+        with self.download("t", "edit.csv").open() as tab:
+            self.assertEqual([n["possible_bend_cents"] for n in csv.DictReader(tab)], ["200", "100"])
+        with self.download("c", "pitch.csv").open() as pitch:
+            rows = list(csv.DictReader(pitch))
+            self.assertEqual(float(rows[-1]["cents_from_midi"]), 100)
+        saved = self.download("Control+s", "edit.html")
+        p.goto(saved.as_uri())
+        self.assertTrue(p.evaluate("!hasEdits() && !copiedPitch"))
+        self.assertEqual(p.evaluate("notes"), after)
+        for key in ["x", "k", "m", "Enter"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("notes"), before)
+
+    def test_pitch_and_position_share_history_and_cancelling_discards_the_preview(self):
+        self.open_motion()
+        p = self.page
+        p.set_viewport_size({"width": 350, "height": 640})
+        for key in ["x", "0"]:
+            p.keyboard.press(key)
+        self.assertTrue(p.evaluate("shape.scrollWidth<=shape.clientWidth"))
+        self.assertEqual(p.evaluate("shaping.draft.curve"), [57] * 41)
+        p.keyboard.press("Escape")
+        self.assertTrue(p.evaluate("!shape.open && !hasEdits()"))
+        for key in ["x", "h", "Enter", "e", "3", "Escape", "Control+z"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("[notes[0].string,notes[0].bend]"), [4, 100])
+        p.keyboard.press("Control+z")
+        self.assertTrue(p.evaluate("!hasEdits() && !notes[0].measured"))
+        for _ in range(2):
+            p.keyboard.press("Control+Shift+z")
+        self.assertEqual(p.evaluate("[notes[0].string,notes[0].bend]"), [3, 100])
+        p.keyboard.press("x")
+        p.locator("#shapeAmount").focus()
+        p.keyboard.press("ArrowRight")
+        self.assertEqual(p.evaluate("shaping.draft.bend"), 101)
+
+    def test_pitch_interpolation_preserves_gaps_and_retimes_vibrato(self):
+        self.open_motion()
+        result = self.page.evaluate("""()=>{
+          const src={midi:60,curve:[60,60.5,null,60,61],bend:100,depth:14,vibrato:6};
+          const target={midi:62,curve:Array(9).fill(62)};
+          return [fitPitch(src,target,2),fitPitch(src,target,5).limited];
+        }""")
+        self.assertEqual(result[0]["curve"], [62, 62.5, 63, None, None, None, 62, 63, 64])
+        self.assertEqual([result[0][k] for k in ["depth", "vibrato", "bend"]], [28, 3, 200])
+        self.assertTrue(result[1])
+
+    def test_layer_preserves_the_bend_and_repeats_the_original_vibrato_rate(self):
+        self.open_motion()
+        p = self.page
+        p.evaluate("""()=>{
+          const bend=Array.from({length:81},(_,i)=>57+2*Math.min(1,i/20));
+          const curve=Array.from({length:161},(_,i)=>64+i*.002+.25*Math.sin(2*Math.PI*i/16));
+          Object.assign(notes[0],{curve:bend,bend:200,end:.91});
+          Object.assign(notes[1],{curve,t:.95,end:2.56,vibrato:6.25,depth:25});
+        }""")
+        for key in ["x", "k", "c", "j", "v"]:
+            p.keyboard.press(key)
+        self.assertEqual(p.evaluate("shaping.draft.vibrato"), 12.5)
+        p.keyboard.press("a")
+        self.assertEqual(p.evaluate("[shaping.draft.bend,shaping.draft.vibrato,shaping.draft.depth]"),
+                         [200, 6.25, 25])
+        residual = np.asarray(p.evaluate("shaping.draft.curve.map((v,i)=>v-notes[0].curve[i])"))
+        self.assertAlmostEqual(residual[0], 0)
+        self.assertAlmostEqual(residual[-1], 0)
+        self.assertAlmostEqual(np.ptp(residual), .5, delta=.01)
+        np.testing.assert_allclose(residual[10:59], residual[26:75], atol=.002)
+        p.keyboard.press("0")
+        self.assertTrue(p.locator("#shapeApply").is_disabled())
+        self.assertTrue(p.evaluate("!vibratoCycle({vibrato:5,curve:Array(100).fill(null)})"))
+        for key in ["+", "Enter"]:
+            p.keyboard.press(key)
+        with self.download("t", "layer.csv").open() as exported:
+            row = next(csv.DictReader(exported))
+            self.assertEqual(row["possible_vibrato_depth_cents"], "5")
+            self.assertEqual(row["possible_vibrato_hz"], "6.25")
+            self.assertEqual(row["possible_bend_cents"], "200")
+
+    def test_editor_blocks_an_edit_above_midi_range(self):
+        self.open_motion()
+        p = self.page
+        p.evaluate("notes[0].curve[18]=59.4")
+        p.keyboard.press("x")
+        p.locator("#shapeAmount").focus()
+        p.keyboard.press("End")
+        self.assertTrue(p.locator("#shapeApply").is_disabled())
+        self.assertTrue(p.locator("#shapeCopy").is_disabled())
+        self.assertIn("400", p.locator("#shapeHint").inner_text())
+        p.keyboard.press("h")
+        self.assertFalse(p.locator("#shapeApply").is_disabled())
 
     def test_edit_undo_and_reference_navigation(self):
         p = self.page

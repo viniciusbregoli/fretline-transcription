@@ -444,6 +444,38 @@ class StudioTests(unittest.TestCase):
         self.assertIn("A3", p.locator("#practiceHint").text_content())
         p.keyboard.press("Escape")
         self.assertEqual(p.evaluate("document.activeElement.id"), "practiceOpen")
+
+    def test_transfer_uses_only_the_reply_pitch_and_keeps_the_measured_practice_target(self):
+        p = self.page
+        original = p.evaluate("notes[0]")
+        p.keyboard.press("f")
+        self.assertFalse(p.locator("#useAttempt").is_visible())
+        p.keyboard.press("o")
+        t = np.arange(RATE) / RATE
+        take = wav_bytes(tone(448) * np.exp(-4 * t))
+        p.locator("#localFile").set_input_files({"name": "reply.wav", "mimeType": "audio/wav", "buffer": take})
+        p.wait_for_function('!importer.open || $("fileError").textContent')
+        self.assertFalse(p.locator("#fileError").text_content())
+        self.assertEqual(p.evaluate("practiceState.reply.note.midi"), 69)
+        p.locator("#useAttempt").click()
+        self.assertTrue(p.evaluate("shape.open && practice.open"))
+        self.assertEqual(p.evaluate("shaping.name"), "Your take")
+        self.assertAlmostEqual(p.evaluate("shaping.draft.curve[15]"), 57.31, delta=.03)
+        p.keyboard.press("Enter")
+        p.wait_for_function("!shape.open")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "useAttempt")
+        self.assertEqual(p.evaluate("practiceState.target.note.curve"), original["curve"])
+        self.assertAlmostEqual(p.evaluate("notes[0].curve[15]"), 57.31, delta=.03)
+        p.keyboard.press("Escape")
+        with p.expect_download() as saved:
+            p.keyboard.press("Control+s")
+        self.assertNotIn(base64.b64encode(take).decode(), saved.value.path().read_text())
+        p.keyboard.press("r")
+        self.assertTrue(p.evaluate("hasEdits()"))
+        p.keyboard.press("r")
+        p.keyboard.press("Control+z")
+        self.assertEqual(p.evaluate("notes[0]"), original)
+        self.assertFalse(p.evaluate("hasEdits()"))
         self.assertFalse(p.evaluate("practice.open"))
 
     def test_practice_navigation_preserves_the_timeline_on_a_small_screen(self):
