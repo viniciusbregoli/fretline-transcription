@@ -28,6 +28,26 @@ uv run --no-project --python 3.12 --with-requirements requirements.txt python -m
 
 The tests use short synthetic signals and an in-memory recording written into temporary archives. They can run before downloading GuitarSet.
 
+## Continuous pitch
+
+```sh
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline my-solo.wav --pitch > runs/pitch.csv
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m fretline.pitch_benchmark
+```
+
+The curve has one row roughly every 10 ms. A 40 ms window centered at each timestamp gives a normalized autocorrelation. The tracker interpolates peaks between samples, favors candidates near the latest detected note and chooses the shortest strong period. It estimates one voice at a time. Periodicity measures waveform similarity from 0 to 1. Rejected frames have zero periodicity or very low energy and leave frequency and cents blank.
+
+The note columns identify the latest attack, even during rests. They stay blank before the first detection. The signed offset is relative to that attack's MIDI pitch. A rise of 200 cents is a whole step. A spurious detection can change the reference mid-bend. Try `--pitch --suppress-retriggers` for a second pass.
+
+On player 04, 61,383 frames had one string annotated within 3 ms. We excluded 2,835 overlapping and 27,197 unannotated frames. The tracker returned frequency on 98.64% of scored frames with a median absolute error of 3.45 cents on those estimates. Missing estimates count as misses in both columns below.
+
+| Player 04 development method | Within 10 cents | Within 50 cents |
+| --- | ---: | ---: |
+| Hold the most recent detected MIDI pitch | 49.09% | 85.13% |
+| Track continuous pitch | 76.50% | 89.35% |
+
+The thresholds were tuned on this player. These figures measure pitch during annotated notes. They do not measure silence detection or tab accuracy.
+
 ## Evaluation design
 
 - Fit the string classifier on the 120 solo tracks from players 00 through 03. Use player 04 for development. Reserve player 05 for a later test with frozen settings. These splits separate players. The musical material can repeat.
@@ -41,7 +61,7 @@ Each hand position covers four consecutive frets. For every note and position, F
 
 The detector still emits one pitch per attack, so it misses simultaneous notes. A note can also change pitch while the hand stays in place. Try `--suppress-retriggers` with either command to filter extra attacks during bends and vibrato. For candidates within two semitones of the previous note, the filter checks whether the waveform stays periodic across the attack without a clear rise in energy. It keeps the first pitch estimate. It can miss soft repeated notes.
 
-The CSV still infers fret from rounded pitch and string. A pre-bent note can therefore produce the wrong fret. Recovering the physical fret and describing a bend or vibrato will require tracking pitch over the note. GuitarSet provides per-string pitch contours but no explicit technique labels in these recordings.
+The CSV still infers fret from rounded pitch and string. A pre-bent note can therefore produce the wrong fret. The pitch curve captures the motion of the sounding note. Inferring the physical fret of a pre-bend remains an open problem. GuitarSet provides per-string pitch contours but no explicit technique labels in these recordings.
 
 ## Development results
 
