@@ -1,11 +1,12 @@
+function sampleCycle(input,at,left,right){
+  const k=clamp(Math.floor(at),left+1,right-3),t=clamp(at-k,0,1);
+  const a=input[k-1],b=input[k],c=input[k+1],d=input[k+2];
+  return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+}
+
 // Shift a single voice by reading neighboring cycles of the original recording.
 // Before and after each voiced span, keep the pick and the noise between notes.
 function retuneNote(input,output,rate,start,stop,measured,target){
-  function sample(at,left,right){
-    const k=clamp(Math.floor(at),left+1,right-3),t=clamp(at-k,0,1);
-    const a=input[k-1],b=input[k],c=input[k+1],d=input[k+2];
-    return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
-  }
   const smooth=t=>t*t*(3-2*t);
   const valid=i=>measured[i]!=null&&target[i]!=null;
   const frame=i=>Math.min(stop,start+Math.round(i*hop*rate));
@@ -31,7 +32,7 @@ function retuneNote(input,output,rate,start,stop,measured,target){
         const edge=Math.min((k-first)/rate-.012,(last-1-k)/rate-.005);
         if(edge<=0||phase===0)continue;
         const period=rate/source;
-        const ahead=sample(k+phase*period,first,last),behind=sample(k+(phase-1)*period,first,last);
+        const ahead=sampleCycle(input,k+phase*period,first,last),behind=sampleCycle(input,k+(phase-1)*period,first,last);
         const shifted=ahead+smooth(phase)*(behind-ahead);
         const wet=smooth(Math.min(1,edge/.015));
         output[k]=input[k]+wet*(shifted-input[k]);
@@ -40,20 +41,96 @@ function retuneNote(input,output,rate,start,stop,measured,target){
   }
 }
 
+function movePluck(input,rate,count,source,target){
+  const length=input.length;
+  if(length===count){
+    const clip=input.slice();
+    retuneNote(input,clip,rate,0,count,source.curve,target);
+    return clip;
+  }
+  const clip=new Float32Array(count);
+  if(length<4)return clip;
+  // Leave the pick and release at their recorded speed. Inside the note,
+  // advance the read head by the difference in cycles between the two clocks.
+  const edge=Math.min(Math.round(.018*rate),Math.floor(Math.min(length,count)/4));
+  const speed=(length-2*edge)/(count-2*edge);
+  const sourceHz=source.curve.map(m=>m==null?null:hz(m));
+  const targetHz=target.map(m=>m==null?null:hz(m));
+  function pitch(row,t){
+    const i=Math.min(row.length-1,Math.floor(t)),a=row[i],b=row[Math.min(i+1,row.length-1)];
+    if(a==null||b==null)return null;
+    return a+(b-a)*Math.min(t-i,1);
+  }
+  let phase=0,wet=0;
+  const frame=rate*hop;
+  for(let k=0;k<count;k++){
+    const u=k<edge?k:k>=count-edge?length-count+k:edge+(k-edge)*speed;
+    const f=pitch(sourceHz,u/frame),g=pitch(targetHz,k/frame);
+    const dry=sampleCycle(input,u,0,length);
+    if(!f||!g||k<edge||k>=count-edge){clip[k]=dry;phase=wet=0;continue}
+    phase+=(g-speed*f)/rate;
+    phase-=Math.floor(phase);
+    const period=rate/f;
+    const ahead=sampleCycle(input,u+phase*period,0,length);
+    const behind=sampleCycle(input,u+(phase-1)*period,0,length);
+    const weight=phase*phase*(3-2*phase);
+    wet=Math.min(1,wet+1/frame,(count-edge-k)/frame,Math.min(u,length-u)/period);
+    clip[k]=dry+wet*(ahead+weight*(behind-ahead)-dry);
+  }
+  return clip;
+}
+
+function splicePluck(output,rate,start,stop,clip=null){
+  const edge=Math.max(1,Math.round(.004*rate));
+  for(let k=start;k<stop;k++){
+    const mix=Math.min(1,(k-start)/edge,(stop-1-k)/edge);
+    output[k]+=mix*((clip?.[k-start]??0)-output[k]);
+  }
+}
+
 function retunedTake(take,expressive,only=null,preview=null){
   const {samples,rate}=take;
-  const offset=only===null?0:Math.round(notes[only].t*rate);
-  const end=only===null?samples.length:Math.round(notes[only].end*rate);
+  const at=t=>Math.min(samples.length,Math.round(t*rate));
+  const offset=only===null?0:at(notes[only].t);
+  const end=only===null?samples.length:at(notes[only].end);
+  const list=only===null?notes:[notes[only]];
+  const moved=n=>n.played&&(n.t!==n.played.t||n.end!==n.played.end);
+  const inserted=new Map();
+  for(const n of list){
+    if(!n.added)continue;
+    const {samples:pluck,rate:base}=renderTab([n],n.t,n.end,expressive,null,preview);
+    const clip=new Float32Array(at(n.end)-at(n.t));
+    let peak=.0001;
+    for(const value of pluck)peak=Math.max(peak,Math.abs(value));
+    const gain=.75*loudest/peak;
+    for(let k=0;k<clip.length;k++){
+      const pos=k*base/rate,j=Math.floor(pos),f=pos-j;
+      clip[k]=gain*((1-f)*(pluck[j]??0)+f*(pluck[j+1]??0));
+    }
+    inserted.set(n,clip);
+  }
   function render(channel){
     const input=channel.subarray(offset,end),output=input.slice();
-    for(let i=only??0;i<(only===null?notes.length:only+1);i++){
-      const n=notes[i];
-      if(!preview&&expressive&&!n.measured)continue;
-      const measured=(n.measured||n).curve;
-      const target=preview||(expressive?n.curve:Array(measured.length).fill(n.midi));
-      const start=Math.round(n.t*rate)-offset;
-      const stop=Math.min(input.length,Math.round(n.end*rate)-offset);
-      retuneNote(input,output,rate,start,stop,measured,target);
+    // Erase old positions before placing any new ones. Read from the original
+    // channel even when two plucks exchange places.
+    if(only===null){
+      for(const [a,b] of song.cuts||[])splicePluck(output,rate,at(a),at(b));
+      for(const n of list)if(moved(n))splicePluck(output,rate,at(n.played.t),at(n.played.end));
+    }
+    for(const n of list){
+      const start=at(n.t)-offset,stop=at(n.end)-offset;
+      if(n.added){
+        splicePluck(output,rate,start,stop,inserted.get(n));
+        continue;
+      }
+      if(!preview&&expressive&&!n.measured&&!n.played)continue;
+      const source=recordedNote(n);
+      const target=preview||(expressive?n.curve:Array(n.curve.length).fill(n.midi));
+      if(moved(n)){
+        const dry=channel.subarray(at(source.t),at(source.end));
+        const clip=movePluck(dry,rate,stop-start,source,target);
+        splicePluck(output,rate,start,stop,clip);
+      }else retuneNote(input,output,rate,start,stop,source.curve,target);
     }
     return output;
   }
@@ -68,8 +145,10 @@ function resetTakeSound(){
 
 function displayedPitch(index,k){
   if(!takeSound||!notes[index])return pitchAt(index,k);
-  const n=notes[index],i=k-Math.round(n.t/hop),original=(n.measured||n).curve[i];
-  if(original==null||mode==="original")return original;
+  const n=notes[index],i=k-Math.round(n.t/hop),source=recordedNote(n);
+  if(mode==="original")return source?.curve[k-Math.round(source.t/hop)]??null;
+  const original=(n.measured||n).curve[i];
+  if(original==null)return null;
   return mode==="tab"?n.midi:n.curve[i]??original;
 }
 
@@ -102,7 +181,7 @@ async function toggleTakeSound(editor=null){
   }
   takeSound=!takeSound;
   if(takeSound&&mode==="original"){
-    mode=notes.some(n=>n.measured)?"curve":"tab";
+    mode=song.cuts?.length||notes.some(n=>n.measured||n.played||n.added)?"curve":"tab";
     mix="single";
   }
   soundLabels();

@@ -141,7 +141,8 @@ function audition(){
 window.addEventListener("pagehide",stopAudition);
 
 function renderWave(){
-  const credit=[song.credit||song.source,(useSamples&&!takeSound)||song.credit?bank?.credit:""].filter(Boolean).join(" · ");
+  const samples=useSamples&&(!takeSound||notes.some(n=>n.added));
+  const credit=[song.credit||song.source,samples||song.credit?bank?.credit:""].filter(Boolean).join(" · ");
   const data=takeSound?retunedTake(takeAudio,mode!=="tab"):synthesize(mode!=="tab",null,soloString);
   const url=URL.createObjectURL(playbackWave(data,!takeSound,credit));
   const file=takeSound?(mode==="tab"?"straight.wav":"edited.wav"):
