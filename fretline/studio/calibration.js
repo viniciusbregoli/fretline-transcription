@@ -103,8 +103,7 @@ function applyProfile(mono,events,profile){
   }
 }
 
-function automaticStrings(mono,events,templates,tuning){
-  if(!events.length)return;
+function matchProfiles(mono,events,templates,tuning){
   const sample=partialPairs(mono);
   // As in timbre.combine, compare one shared instrument to the best fit per pick.
   const grids=[],evidence=[],families=[];
@@ -142,6 +141,12 @@ function automaticStrings(mono,events,templates,tuning){
   const confidence=Math.min(1,(families[0]-families[1])/Math.max(1,independent-families[0]));
   const weight=evidence.map(v=>Math.exp(2*(v-families[0])));
   const total=weight.reduce((a,b)=>a+b,0);
+  return {measurements,grids,weight,total,confidence};
+}
+
+function automaticStrings(mono,events,templates,tuning){
+  if(!events.length)return;
+  const {measurements,grids,weight,total,confidence}=matchProfiles(mono,events,templates,tuning);
   for(let i=0;i<events.length;i++){
     const shared=new Float64Array(6),local=new Float64Array(6);
     for(let g=0;g<grids.length;g++){

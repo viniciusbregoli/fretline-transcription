@@ -46,19 +46,23 @@ def pair_measurements(samples, frames, pitches):
     for start in range(0, len(frames), 64):
         batch = slice(start, start + 64)
         pitch = pitches[batch]
-        amplitude, cents, quality = peaks(windows[frames[batch] * HOP], pitch)
-        relative = amplitude / np.maximum(amplitude.max(axis=1, keepdims=True), 1e-12)
-        strength = np.sqrt(relative) * quality * PARTIALS
+        yield partial_pairs(windows[frames[batch] * HOP], pitch)
 
-        # Subtraction cancels a note's tuning offset. Stretch grows roughly
-        # with squared partial number and squared fundamental frequency.
-        delta = cents[:, HIGH] - cents[:, LOW]
-        ratio = 2 ** ((pitch[:, None] - 64) / 6)
-        scale = (PARTIALS[HIGH] ** 2 - PARTIALS[LOW] ** 2) * ratio
-        weights = strength[:, LOW] * strength[:, HIGH] * np.minimum(scale / 50, 1)
-        weights /= np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
-        tolerance = (1 + 2 / PARTIALS[LOW] ** 1.15) / np.sqrt(np.minimum(1, ratio))
-        yield delta, scale, weights, tolerance
+
+def partial_pairs(windows, pitch):
+    amplitude, cents, quality = peaks(windows, pitch)
+    relative = amplitude / np.maximum(amplitude.max(axis=1, keepdims=True), 1e-12)
+    strength = np.sqrt(relative) * quality * PARTIALS
+
+    # Subtraction cancels a note's tuning offset. Stretch grows roughly
+    # with squared partial number and squared fundamental frequency.
+    delta = cents[:, HIGH] - cents[:, LOW]
+    ratio = 2 ** ((pitch[:, None] - 64) / 6)
+    scale = (PARTIALS[HIGH] ** 2 - PARTIALS[LOW] ** 2) * ratio
+    weights = strength[:, LOW] * strength[:, HIGH] * np.minimum(scale / 50, 1)
+    weights /= np.maximum(weights.sum(axis=1, keepdims=True), 1e-12)
+    tolerance = (1 + 2 / PARTIALS[LOW] ** 1.15) / np.sqrt(np.minimum(1, ratio))
+    return delta, scale, weights, tolerance
 
 
 def agreement(pairs, slope):
