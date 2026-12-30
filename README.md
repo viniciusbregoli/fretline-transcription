@@ -2,6 +2,22 @@
 
 Turn a guitar recording into timed tablature. The neural model follows overlapping notes and measures pitch motion per string. The original melody models pick one pitch per attack. All three use standard tuning with 22 frets and number the high E string 1.
 
+## Offline studio
+
+Open a studio HTML file in a browser. Press **O** or drop a recording onto the page. Try **Space** to play and **3** to hear the detected notes with their pitch curves. Select a bend or vibrato marker to loop it. Press **E** to adjust the fingering. Use **Cmd+S** to keep a copy of a take, **M** for MIDI, **T** for tab CSV or **C** for pitch CSV.
+
+Transcription runs in a local worker. A 16-bit PCM WAV follows the Python resampling path. Other codecs, including MP3 and M4A, depend on the browser's audio decoder. A saved copy contains the model and audio, including the other part if you save a paired example. Opening your own recording replaces both example parts. Keep the copy private if the recording is private.
+
+To build the studio, first fit the neural model as described below. The optional `wasmtime` package compiles a small WebAssembly routine when creating the file. The player also works in plain JavaScript. Opening the finished HTML requires neither Python nor a server.
+
+```sh
+uv run --no-project --python 3.12 --with numpy --with wasmtime python -m fretline.player --studio --guitarset '04_Rock1-90-C#' --title 'Rock in C#' --output runs/Fretline.html
+```
+
+The GuitarSet studio pairs the solo and rhythm recordings. Press **R** to switch the part on the fretboard and **V** to play both in sync. Press **4** to mute the part you are reading and play it yourself. The loop and playback speed carry over when switching parts. In *Rock in C#*, try the rise at 2.6 seconds and the vibrato near 30.3 seconds. The model's estimates can vary between training runs.
+
+For a single recording, replace the GuitarSet and title options with your WAV path. A studio copy includes the neural weights, so you can open more recordings offline. The raw dataset and fitted weights are excluded from Git.
+
 ## Reproduce the benchmark
 
 Use Python 3.12 and uv. Download the two original archives from [GuitarSet v1.1.0](https://zenodo.org/records/3371780) into `data/`. Leave them zipped. The experiment reads the microphone recordings, with the separate string annotations used for training and scoring.
@@ -98,10 +114,12 @@ Try the last vibrato marker in the GuitarSet example. It loops the phrase near 3
 | A, B, L | Set loop start, set end and repeat, toggle loop |
 | S, P | Cycle playback speed, toggle pitch and cents |
 | D | Jump to the next disagreement in a GuitarSet recording |
+| O, Cmd+O | Open audio in a studio file |
+| R, V, 4 | Switch parts, play both parts, hear only the other guitar |
 | E, then 1 through 6 | Choose a playable string for the current pitch |
 | Cmd+Z, Cmd+Shift+Z | Undo or redo a string change |
 | Cmd+S | Download a new player with the current fingering |
-| M, T | Save MIDI with pitch changes or tab CSV |
+| M, T, C | Save MIDI, tab CSV or neural pitch CSV |
 | Cmd+K, Ctrl+K, ? | Search commands and pitch motion markers |
 | Esc | Close commands or stop and clear the loop |
 
